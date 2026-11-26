@@ -1,5 +1,8 @@
 # Dealport
 
+[![Dealport MCP connector](https://glama.ai/mcp/connectors/com.dealport/dealport/badges/score.svg)](https://glama.ai/mcp/connectors/com.dealport/dealport)
+[![Dealport on mcptry](https://mcptry.com/badge/com.dealport/dealport.svg)](https://mcptry.com/servers/com.dealport/dealport)
+
 **The SMB knowledge layer for agents and humans.**
 
 Dealport holds cited **Records** on **28M+ US private companies**, the commercial buildings they own, and the human principals behind them, backed by primary public filings (state corporate registries, UCC filings, Medicare & CMS cost reports, state health and trade licenses, SEC Form ADV, property & mortgage deeds, and cached company websites).
