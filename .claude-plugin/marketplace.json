@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "dealport",
+  "description": "Official Dealport plugin and skills for AI agents: 28M+ US private companies, commercial buildings, cited public filings, verified human owners, and Avery introductions.",
+  "owner": {
+    "name": "Dealport",
+    "url": "https://dealport.com"
+  },
+  "plugins": [
+    {
+      "name": "dealport",
+      "source": "./",
+      "description": "Size markets free, pull cited SMB and building Records, save ranked Projects, resolve verified human owners, and broker double-opt-in introductions through Avery.",
+      "category": "productivity",
+      "tags": [
+        "dealport",
+        "smb",
+        "origination",
+        "research",
+        "mcp"
+      ]
+    }
+  ]
+}

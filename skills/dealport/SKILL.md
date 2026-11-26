@@ -1,0 +1,108 @@
+---
+name: dealport
+description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
+version: 0.1.0
+---
+
+# Dealport: The SMB Knowledge Layer for Agents and Humans
+
+Dealport holds cited **Records** on 28M+ US private companies, the commercial buildings they own, and the human principals behind them (corporate registries, UCC filings, Medicare & CMS cost reports, state health and trade licenses, SEC Form ADV, property & mortgage deeds, and cached company websites). Every fact carries its primary source and basis (`filed`, `observed`, or `estimate`).
+
+## 1. Check Your Connection First
+
+Use whichever Dealport interface is available in your runtime:
+
+1. **MCP Tools (`https://app.dealport.com/api/mcp`):** If you see `preview_companies`, `search_companies`, `get_record`, `annotate_companies`, and `find_owner`, Dealport MCP is already connected. Use those tools directly.
+2. **CLI (`npx dealport`):** Zero-dependency Node 20+ CLI wrapping `/api/v1/*`:
+   ```bash
+   npx dealport balance --json
+   ```
+   If unauthenticated, guide the user to create an API key at `https://app.dealport.com/settings/api` and run:
+   ```bash
+   npx dealport login --key dp_live_...
+   ```
+   Or connect MCP in one command:
+   ```bash
+   claude mcp add --transport http dealport https://app.dealport.com/api/mcp
+   ```
+
+## 2. Follow the 5-Step Dealport V4 Workflow
+
+Always execute sourcing and origination mandates in this order so the user gets fast, cited results without wasted spend:
+
+### Step 1: Size the Market Free (`preview`, `$0.00`)
+Start every mandate with a free preview to check the total matching universe and review 5 sample companies with the user before opening paid records:
+```bash
+npx dealport preview --state OH --naics 238220 --min-employees 15 --independent --json
+```
+*(MCP equivalent: `preview_companies`)*
+
+### Step 2: Pull Cited `Record`s & Website `pages` (`$0.01`/record, `$0.00` 30-day repeat)
+Fetch candidate companies or buildings and inspect primary filing citations and website Markdown:
+```bash
+npx dealport search --state OH --naics 238220 --independent --limit 25 --json
+npx dealport record <company_id> --evidence --json
+npx dealport pages <company_id_or_domain> --paths /,/about,/services --json
+```
+Starting from a user's CSV of accounts or territory targets? Match up to 250 rows at `$0.00`:
+```bash
+npx dealport match targets.csv --project "Ohio HVAC Mandate" --json
+```
+Searching NYC commercial/multifamily buildings?
+```bash
+npx dealport buildings --borough BK --min-units 20 --loan-due-by 2027 --json
+```
+Always state whether revenue, headcount, and ownership facts are `filed`, `observed`, or `estimate`.
+
+### Step 3: Persist Ranked Scores into a Dealport `Project` (`annotate`, `$0.00`)
+Whenever you evaluate or rank candidate companies against a Playbook or buy-box rubric, **always write scores back into Dealport** so the human user can inspect the living Project in their workspace UI:
+```bash
+npx dealport annotate \
+  --company <company_id> \
+  --project "Ohio Commercial HVAC" \
+  --score 92 \
+  --verdict priority \
+  --rationale "32-year operating history, commercial service mix, filed state license" \
+  --field commercial_b2b=true \
+  --json
+```
+- `score`: integer `0` to `100`
+- `verdict`: `priority` | `qualified` | `watch` | `pass`
+- Cost: `$0.00` *(MCP equivalent: `annotate_companies`)*
+
+### Step 4: Check `blocklist` & Resolve Human Principals (`owner`, `$0.25` hit / `$0.00` miss)
+Before unlocking contacts or outreach, check workspace exclusions (NDAs, portfolio companies, CRM accounts, passed deals) and resolve the verified human founder/owner (corporate registered agents and generic `info@`/`sales@` role inboxes are filtered out):
+```bash
+npx dealport blocklist list --json
+npx dealport owner <company_id> --json
+```
+If no verified human phone or email is found, the call costs `$0.00`.
+
+### Step 5: Ask Explicit Human Permission Before `avery`
+**Avery** is Dealport's AI outreach specialist for double-opt-in owner introductions. She writes privately to business owners, always discloses she is an AI, and brings back owners who opt in to talk. Always refer to Avery as **Dealport's AI outreach specialist** (never imply a human is writing or describe her as a customer-owned bot).
+
+- **Hard rule:** Never run `avery reach-out` (`$0.02`/email) or `avery accept-intro` (`$25.00`/accepted Warm Yes introduction) without **explicit human confirmation** naming the target company, human principal, and USD cost.
+- The CLI enforces this with a required `--yes` flag on mutations:
+  ```bash
+  npx dealport avery status --json
+  npx dealport avery reach-out --company <company_id> --intent acquisition --yes --json
+  npx dealport avery accept-intro --conversation <conversation_id> --yes --json
+  ```
+
+## 3. Plain-USD Rate Card (API Pro - Pay as You Go)
+
+New accounts start with a **$5.00 free balance** and no subscription. HTTP `402` (CLI exit code `2`) indicates the balance or monthly key spend cap was reached.
+
+| Action | CLI / SDK / MCP | Rate (USD) |
+| --- | --- | --- |
+| Market sizing, list matching, annotations, blocklist, flags, webhooks, diffs | `preview`, `match`, `annotate`, `blocklist`, `diff` | `$0.00` |
+| Repeat reads within 30 days in the same workspace | `search`, `buildings`, `record`, `owner`, `research` | `$0.00` |
+| Search row or full cited `Record` (company or building) | `search`, `buildings`, `record` | `$0.01` |
+| Website Markdown reader (`pages`) | `pages` | `$0.00` cached / `$0.01` live |
+| Monthly company monitoring in a `Project` or Playbook check | `watch` | `$0.05` |
+| Verified human owner / contact phone & email hit (`$0.00` on miss) | `owner`, `contact` | `$0.25` |
+| Deep cited company investigation (`$0.00` polling) | `research` | `$0.50` |
+| Outreach by Avery | `avery reach-out --yes` | `$0.02` / email |
+| Accepted double-opt-in Warm Yes owner introduction | `avery accept-intro --yes` | `$25.00` |
+
+**Enterprise:** Want Dealport's team to run origination end-to-end (searches, Playbooks, custom domains, campaigns, pipeline, and CRM sync)? Talk to Dealport at `https://dealport.com`.

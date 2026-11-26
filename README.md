@@ -1,0 +1,220 @@
+# Dealport
+
+**The SMB knowledge layer for agents and humans.**
+
+Dealport holds cited **Records** on **28M+ US private companies**, the commercial buildings they own, and the human principals behind them, backed by primary public filings (state corporate registries, UCC filings, Medicare & CMS cost reports, state health and trade licenses, SEC Form ADV, property & mortgage deeds, and cached company websites).
+
+Connect your own AI or code via **CLI**, **MCP**, **TypeScript/JS SDK**, **Agent Skills**, or **REST API**. Every account starts with a **$5.00 free balance** and pays as you go in plain USD.
+
+- **Platform & API keys:** [app.dealport.com](https://app.dealport.com)
+- **AI bootstrap (`llms.txt`):** [app.dealport.com/llms.txt](https://app.dealport.com/llms.txt)
+- **OpenAPI 3.1 Spec:** [app.dealport.com/openapi/v1.json](https://app.dealport.com/openapi/v1.json)
+- **Remote Streamable HTTP MCP:** `https://app.dealport.com/api/mcp`
+- **Enterprise (Dealport runs origination for you):** [dealport.com](https://dealport.com)
+
+---
+
+## Quickstart (`npx dealport`)
+
+Requires **Node.js 20+** and **zero external dependencies**.
+
+```bash
+# 1. Authenticate once (saves to ~/.config/dealport/credentials.json with 0600 permissions)
+npx dealport login --key dp_live_...
+
+# 2. Size a market for free ($0.00) and inspect 5 sample companies
+npx dealport preview --state OH --naics 238220 --min-employees 15 --independent
+
+# 3. Pull matching company Records ($0.01/record, $0.00 repeat within 30 days)
+npx dealport search --state OH --naics 238220 --independent --limit 10
+
+# 4. Open a full cited Record + filing evidence
+npx dealport record <company_id> --evidence
+
+# 5. Save a 0-100 score & rationale into a Dealport Project ($0.00)
+npx dealport annotate --company <company_id> --project "Ohio HVAC" --score 92 --verdict priority --rationale "30yr commercial contractor"
+
+# 6. Resolve the verified human owner's direct phone & email ($0.25 hit / $0.00 miss)
+npx dealport owner <company_id>
+```
+
+Pass `--json` on any command for structured JSON output suitable for agents and `jq`.
+
+---
+
+## Connect Your AI (MCP & Agent Skills)
+
+Paste a single line into any AI assistant:
+
+```text
+Set up Dealport: https://app.dealport.com/llms.txt
+```
+
+### Claude Code
+```bash
+claude mcp add --transport http dealport https://app.dealport.com/api/mcp
+```
+
+### Cursor (`.cursor/mcp.json`)
+```bash
+npx dealport mcp cursor --write
+```
+Or add manually:
+```json
+{
+  "mcpServers": {
+    "dealport": {
+      "url": "https://app.dealport.com/api/mcp",
+      "headers": {
+        "Authorization": "Bearer dp_live_..."
+      }
+    }
+  }
+}
+```
+
+### Codex (`~/.codex/config.toml`)
+```bash
+npx dealport mcp codex
+```
+
+### Claude Desktop, Web & ChatGPT
+- **Claude Desktop / Web (OAuth):** Open **Settings -> Connectors -> Add custom connector**, name it **Dealport**, and enter `https://app.dealport.com/api/mcp`.
+- **ChatGPT / API-key connectors:** Use `https://app.dealport.com/api/mcp?key=dp_live_...` or pass `Authorization: Bearer dp_live_...`.
+
+### Agent Skills (`skills.sh`)
+Install the 5-step Dealport sourcing & origination workflow skill into Claude Code, Cursor, Codex, or Windsurf:
+```bash
+npx skills add withdealport/dealport -s dealport
+```
+
+---
+
+## TypeScript / JavaScript SDK
+
+Install from npm (zero runtime dependencies, native `fetch`, full `.d.ts` types):
+
+```bash
+npm install dealport
+```
+
+```ts
+import { Dealport, DealportError } from "dealport";
+
+// Reads DP_API_KEY or ~/.config/dealport/credentials.json automatically
+const dp = new Dealport();
+
+// 1. Size a buy-box universe for free ($0.00)
+const preview = await dp.previewCompanies({
+  state: "OH",
+  naics: ["238220"],
+  minEmployees: 15,
+  independent: true,
+});
+console.log(`Matching companies: ${preview.matching_count}`);
+
+// 2. Search companies & open a cited Record ($0.01/record)
+const { data: companies } = await dp.searchCompanies({ state: "OH", naics: ["238220"], limit: 5 });
+const { data: record } = await dp.getRecord(companies[0].id);
+
+// 3. Persist ranked evaluations back into a Dealport Project ($0.00)
+await dp.annotateCompanies({
+  projectName: "Ohio Commercial HVAC",
+  items: [
+    {
+      companyId: record.id,
+      score: 91,
+      verdict: "priority",
+      rationale: "Filed state license, 25+ staff, independent owner-operator",
+    },
+  ],
+});
+
+// 4. Resolve verified human owner phone & email ($0.25 hit / $0.00 miss)
+try {
+  const owner = await dp.findOwner(record.id);
+  console.log(owner.person?.name, owner.phone, owner.email);
+} catch (err) {
+  if (err instanceof DealportError && err.isInsufficientBalance) {
+    console.error("Top up balance at https://app.dealport.com:", err.message);
+  }
+}
+```
+
+Runnable end-to-end scripts live in [`examples/`](./examples):
+- [`examples/01-size-and-score-market.mjs`](./examples/01-size-and-score-market.mjs)
+- [`examples/02-match-csv-and-find-owners.mjs`](./examples/02-match-csv-and-find-owners.mjs)
+- [`examples/03-commercial-building-owners.mjs`](./examples/03-commercial-building-owners.mjs)
+
+---
+
+## Core Concepts
+
+- **Record:** One company, one commercial building, or one person. Every fact carries a numbered source citation and is marked `filed`, `observed`, or `estimate`.
+- **Project:** A living folder of Records in your Dealport workspace. Agents write 0-100 scores, verdicts, and rationales into Projects for free (`annotate`), and any Project can be monitored weekly (`watch`).
+- **Playbook:** A qualification and ranking rubric you run from your own AI or on Dealport's cloud.
+- **Avery:** Dealport's AI outreach specialist for double-opt-in owner introductions. She writes privately to business owners, always discloses she is an AI, respects your workspace `blocklist`, and introduces owners who opt in to speak with you.
+
+---
+
+## CLI Reference
+
+| Command | Description | Rate |
+| --- | --- | --- |
+| `dealport login [--key dp_live_...]` | Verify key via `/api/v1/balance` and save to `~/.config/dealport/credentials.json` | `$0.00` |
+| `dealport logout` | Remove saved local credentials | `$0.00` |
+| `dealport balance` | Inspect available USD balance, spend caps, key scopes, and rates | `$0.00` |
+| `dealport preview [filters]` | Size matching company count and preview 5 sample companies | `$0.00` |
+| `dealport search [filters]` | Search 28M+ US private companies (`--state`, `--naics`, `--min-revenue`, `--independent`, ...) | `$0.01`/row |
+| `dealport buildings --borough <B>` | Search commercial/multifamily buildings (`--min-units`, `--loan-due-by`, `--loan-holder`, `--signal`) | `$0.01`/row |
+| `dealport record <id> [--evidence]` | Open a cited company (`UUID`) or building (`BBL`) Record and optional filing citations | `$0.01` |
+| `dealport pages <id_or_domain...>` | Read clean company website Markdown (`--paths /,/about`) | `$0.00` cached / `$0.01` live |
+| `dealport match <file.csv>` | Match up to 250 CSV rows by domain and fuzzy name (`--project`, `--watch`) | `$0.00` (`$0.05`/mo watch) |
+| `dealport owner <company_id>` | Resolve verified human principal + direct phone & email (`--person`) | `$0.25` hit / `$0.00` miss |
+| `dealport contact <company_id>` | Resolve direct contact phone & email (`--person`, `--role`) | `$0.25` hit / `$0.00` miss |
+| `dealport research <id> [--poll]` | Start or read deep cited company research (`--poll` waits until complete) | `$0.50` (`$0.00` poll) |
+| `dealport annotate --company <id>` | Save 0-100 `--score`, `--verdict`, `--rationale`, and `--field k=v` into a Project | `$0.00` |
+| `dealport annotations` | Query saved scores and rationales (`--verdict`, `--min-score`) | `$0.00` |
+| `dealport projects [list \| leads <id>]` | List workspace Projects or inspect ranked leads | `$0.00` |
+| `dealport watch <id1,id2,...>` | Monitor companies weekly in a Project (`--project`) | `$0.05`/co/mo |
+| `dealport diff [--days 7]` | Read weekly cited leadership, hiring, license, and filing changes | `$0.00` |
+| `dealport webhooks [list \| create \| test \| delete]` | Configure signed `X-Dealport-Signature` Project webhooks | `$0.00` |
+| `dealport blocklist [list \| add \| remove]` | Manage NDA, portfolio, CRM, and passed-deal exclusions | `$0.00` |
+| `dealport flags [list \| create \| resolve]` | Inspect or submit company fact curation flags | `$0.00` |
+| `dealport avery [status \| reach-out \| accept-intro]` | Read Avery status (`$0.00`), queue outreach (`--yes`), or accept a Warm Yes intro (`--yes`) | `$0.00` / `$0.02` / `$25.00` |
+| `dealport mcp [claude \| cursor \| codex \| json]` | Print or write Remote Streamable HTTP MCP configuration | `$0.00` |
+
+**Exit codes:** `0` success · `1` error or missing confirmation · `2` HTTP `402` insufficient balance or monthly spend cap reached.
+
+---
+
+## Pricing
+
+### 1. API (Pro) - Pay as you go
+No subscription. New accounts start with a **$5.00 free balance**. Repeat reads within 30 days in the same workspace are **$0.00**.
+
+| Action | Price (USD) |
+| --- | --- |
+| Market sizing (`preview`), CSV matching (`match`), annotations, blocklist, flags, webhooks, diffs | **$0.00** |
+| Repeat reads within 30 days (`search`, `buildings`, `record`, `owner`, `research`) | **$0.00** |
+| Unverified / not-found owner lookup | **$0.00** |
+| Opening a company or building `Record` (`search`, `buildings`, `record`) | **$0.01** |
+| Website Markdown fetch (`pages`) | **$0.00** cached / **$0.01** live |
+| Monthly company watch in a `Project` or Playbook check | **$0.05** |
+| Verified human owner / contact phone & email hit (`owner`, `contact`) | **$0.25** |
+| Deep cited company research (`research`) | **$0.50** |
+| Outreach by Avery (`avery reach-out --yes`) | **$0.02** / email |
+| Accepted double-opt-in Warm Yes introduction (`avery accept-intro --yes`) | **$25.00** |
+
+### 2. Enterprise - Dealport runs it for you
+Dealport's team runs origination end-to-end: searches, Playbooks, custom domains, campaigns, pipeline, and CRM sync. Talk to Dealport at [dealport.com](https://dealport.com).
+
+---
+
+## OpenAPI Specification
+
+A complete OpenAPI 3.1 specification for Custom GPT Actions, API gateways, and client generation is included at [`openapi/openapi.json`](./openapi/openapi.json) (`import spec from "dealport/openapi.json" with { type: "json" }`).
+
+## License
+
+[MIT](./LICENSE)

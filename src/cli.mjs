@@ -1,0 +1,1539 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+import {
+  clearStoredCredentials,
+  Dealport,
+  DealportError,
+  DEFAULT_BASE_URL,
+  getCredentialsPath,
+  LLMS_TXT_URL,
+  MCP_SERVER_URL,
+  readStoredCredentials,
+  resolveApiKey,
+  writeStoredCredentials,
+} from "./index.mjs";
+
+const VERSION = "0.1.0";
+
+function appendFlag(flags, key, value) {
+  const existing = flags[key];
+  if (existing === undefined) {
+    flags[key] = value;
+    return;
+  }
+  const nextStr = String(value);
+  if (Array.isArray(existing)) {
+    existing.push(nextStr);
+  } else {
+    flags[key] = [String(existing), nextStr];
+  }
+}
+
+export function parseCliArgs(argv) {
+  const positional = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === "-h") {
+      appendFlag(flags, "help", true);
+    } else if (token === "-v") {
+      appendFlag(flags, "version", true);
+    } else if (token === "-y") {
+      appendFlag(flags, "yes", true);
+    } else if (token.startsWith("--")) {
+      const eq = token.indexOf("=");
+      if (eq > 2) {
+        appendFlag(flags, token.slice(2, eq), token.slice(eq + 1));
+      } else {
+        const key = token.slice(2);
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith("-")) {
+          appendFlag(flags, key, next);
+          i += 1;
+        } else {
+          appendFlag(flags, key, true);
+        }
+      }
+    } else {
+      positional.push(token);
+    }
+  }
+  return { positional, flags };
+}
+
+function parseScalar(raw) {
+  const trimmed = String(raw).trim();
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  if (trimmed === "null") return null;
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed);
+    if (Number.isFinite(num)) return num;
+  }
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+export function parseCustomFieldFlags(rawFieldFlag) {
+  if (rawFieldFlag === undefined || typeof rawFieldFlag === "boolean") return {};
+  const list = Array.isArray(rawFieldFlag) ? rawFieldFlag : [rawFieldFlag];
+  const out = {};
+  for (const entry of list) {
+    const eq = String(entry).indexOf("=");
+    if (eq <= 0) {
+      throw new Error(`Invalid --field "${entry}": expected key=value`);
+    }
+    const key = String(entry).slice(0, eq).trim();
+    const val = String(entry).slice(eq + 1);
+    if (!key) {
+      throw new Error(`Invalid --field "${entry}": key cannot be empty`);
+    }
+    out[key] = parseScalar(val);
+  }
+  return out;
+}
+
+const HELP_TEXT = `Dealport CLI v${VERSION} - The SMB knowledge layer for agents and humans
+
+Usage:
+  npx dealport <command> [options]
+
+Authentication & Setup:
+  login [--key dp_live_...]                Verify API key and save to ~/.config/dealport/credentials.json
+  logout                                   Remove saved credentials
+  mcp [serve | claude | cursor | codex | json] Run stdio MCP bridge or write remote MCP config
+  balance                                  Read available USD balance, spend caps & action rates ($0.00)
+
+Discovery, Records & Matching:
+  preview [filters]                        Size a market & view 5 sample companies ($0.00)
+  search [filters] [--limit N]             Search 28M+ US private companies ($0.01/record, 30d free repeat)
+  buildings --borough <MN|BK|QN|BX|SI>     Search commercial & multifamily properties ($0.01/record)
+  record <id_or_bbl> [--evidence]          Open a cited company or building Record ($0.01, 30d free repeat)
+  pages <id_or_domain...> [--paths /,...]  Read clean SMB website Markdown ($0.00 cached / $0.01 live)
+  match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
+
+Owners, Research, Projects & Avery:
+  owner <company_id> [--person "Name"]     Resolve verified human owner + phone/email ($0.25 hit / $0.00 miss)
+  contact <company_id> [--person] [--role] Resolve direct contact phone/email ($0.25 hit / $0.00 miss)
+  research <company_id_or_id> [--poll]     Run deep cited company research ($0.50; $0.00 poll/30d repeat)
+  annotate --company <uuid> [--score N]    Save 0-100 score, verdict & rationale to a Project ($0.00)
+  annotations [--verdict priority]         Query saved scores & rationales ($0.00)
+  projects [list | leads <project_id>]     List workspace Projects or inspect ranked leads ($0.00)
+  watch <id1,id2,...> [--project "Name"]   Monitor companies in a Project ($0.05/company/month)
+  diff [--days 7] [--project-id <uuid>]    Read weekly cited changes on watched companies ($0.00)
+  webhooks [list | create | test | delete] Manage signed Project change webhooks ($0.00)
+  blocklist [list | add <d1,d2> | remove]  Manage NDA, portfolio & CRM exclusions ($0.00)
+  flags [list | create | resolve]          Inspect or submit fact curation flags ($0.00)
+  avery [status | reach-out | accept-intro] Inspect Avery status ($0.00), queue outreach ($0.02/email, --yes),
+                                           or accept a Warm Yes intro ($25.00, --yes)
+
+Company Filters (for preview & search):
+  --state <XX>          Two-letter US state (e.g. OH, TX, FL)
+  --naics <codes>       Comma-separated 2-to-6 digit NAICS codes (e.g. 238220)
+  --markets <spec>      Additional state/county markets (e.g. "PA;MI:Oakland,Wayne")
+  --counties <names>    Comma-separated counties within --state
+  --cities <names>      Comma-separated cities within --state
+  --q <prefix>          Company name prefix
+  --domain <host>       Company website domain (e.g. acme.com)
+  --min-revenue <usd>   Minimum annual revenue (e.g. 2000000)
+  --max-revenue <usd>   Maximum annual revenue (e.g. 25000000)
+  --min-employees <n>   Minimum headcount
+  --max-employees <n>   Maximum headcount
+  --independent         Privately held independent businesses only
+  --size-unknown        Keep businesses with unfiled size alongside sized matches
+  --filed-revenue       Only primary-filing reported revenue
+  --owner-businesses <n> Principal connected to at least N businesses (2..25)
+  --owner-contact       Owner phone or email already on file
+  --licensed            Active state health or trade license on file
+  --medicare            Medicare-enrolled providers
+  --care-types <list>   Healthcare organization types
+  --adviser             SEC Form ADV registered investment advisers
+  --wealth-adviser      Individual wealth advisers (20+ clients, no private funds)
+  --online-store        Active e-commerce storefront
+  --sells <categories>  Store product categories
+  --store-words <words> Keywords on storefront
+
+Global Flags:
+  --key <dp_live_...>   Override DP_API_KEY / saved credentials
+  --api-url <url>       Override Dealport base URL (default: ${DEFAULT_BASE_URL})
+  --json                Print raw JSON output
+  --yes                 Confirm paid Avery actions (reach-out, accept-intro)`;
+
+function extractCompanyFiltersFromFlags(flags) {
+  return {
+    q: typeof flags.q === "string" ? flags.q : undefined,
+    state: typeof flags.state === "string" ? flags.state : undefined,
+    domain: typeof flags.domain === "string" ? flags.domain : undefined,
+    naics: typeof flags.naics === "string" ? flags.naics : undefined,
+    counties: typeof flags.counties === "string" ? flags.counties : undefined,
+    cities: typeof flags.cities === "string" ? flags.cities : undefined,
+    markets: typeof flags.markets === "string" ? flags.markets : undefined,
+    sells: typeof flags.sells === "string" ? flags.sells : undefined,
+    store_words: typeof flags["store-words"] === "string" ? flags["store-words"] : undefined,
+    care_types: typeof flags["care-types"] === "string" ? flags["care-types"] : undefined,
+    order: typeof flags.order === "string" ? flags.order : undefined,
+    min_revenue: typeof flags["min-revenue"] === "string" ? flags["min-revenue"] : undefined,
+    max_revenue: typeof flags["max-revenue"] === "string" ? flags["max-revenue"] : undefined,
+    min_employees: typeof flags["min-employees"] === "string" ? flags["min-employees"] : undefined,
+    max_employees: typeof flags["max-employees"] === "string" ? flags["max-employees"] : undefined,
+    owner_businesses: typeof flags["owner-businesses"] === "string" ? flags["owner-businesses"] : undefined,
+    min_reviews: typeof flags["min-reviews"] === "string" ? flags["min-reviews"] : undefined,
+    limit: typeof flags.limit === "string" ? flags.limit : undefined,
+    offset: typeof flags.offset === "string" ? flags.offset : undefined,
+    cursor: typeof flags.cursor === "string" ? flags.cursor : undefined,
+    independent: Boolean(flags.independent),
+    size_unknown: Boolean(flags["size-unknown"]),
+    filed_revenue_only: Boolean(flags["filed-revenue"]),
+    medicare: Boolean(flags.medicare),
+    owner_operated: Boolean(flags["owner-operated"]),
+    owner_contact: Boolean(flags["owner-contact"]),
+    licensed: Boolean(flags.licensed),
+    adviser: Boolean(flags.adviser),
+    wealth_adviser: Boolean(flags["wealth-adviser"]),
+    online_store: Boolean(flags["online-store"]),
+  };
+}
+
+function formatMoneyBand(band) {
+  if (!band || typeof band !== "object") return "-";
+  const fmt = (n) => {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return null;
+    if (num >= 1_000_000) return `$${(num / 1_000_000).toFixed(num % 1_000_000 === 0 ? 0 : 1)}M`;
+    if (num >= 1_000) return `$${Math.round(num / 1_000)}K`;
+    return `$${num}`;
+  };
+  const v = band.value != null ? fmt(band.value) : null;
+  const lo = band.low != null ? fmt(band.low) : null;
+  const hi = band.high != null ? fmt(band.high) : null;
+  const text = v ?? (lo && hi && lo !== hi ? `${lo}-${hi}` : (lo ?? hi));
+  if (!text) return "-";
+  return band.basis ? `${text} (${band.basis})` : text;
+}
+
+function formatCountBand(band) {
+  if (!band || typeof band !== "object") return "-";
+  const v = band.value != null ? String(Math.round(Number(band.value))) : null;
+  const lo = band.low != null ? String(Math.round(Number(band.low))) : null;
+  const hi = band.high != null ? String(Math.round(Number(band.high))) : null;
+  const text = v ?? (lo && hi && lo !== hi ? `${lo}-${hi}` : (lo ?? hi));
+  if (!text) return "-";
+  return band.basis ? `${text} (${band.basis})` : text;
+}
+
+async function runMcpStdioBridge({ mcpUrl, apiKey, fetchImpl, stdin, io }) {
+  const f = fetchImpl ?? globalThis.fetch;
+  const rl = createInterface({ input: stdin ?? process.stdin, crlfDelay: Infinity });
+  let sessionId = null;
+  for await (const line of rl) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let msg;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+    };
+    try {
+      const res = await f(mcpUrl, { method: "POST", headers, body: JSON.stringify(msg) });
+      const sid = res.headers?.get?.("mcp-session-id");
+      if (sid) sessionId = sid;
+      const ctype = res.headers?.get?.("content-type") ?? "";
+      const raw = await res.text();
+      if (!raw.trim()) continue;
+      if (ctype.includes("text/event-stream")) {
+        for (const evLine of raw.split(/\r?\n/)) {
+          if (evLine.startsWith("data:")) {
+            const payload = evLine.slice(5).trim();
+            if (payload) io.stdout(payload);
+          }
+        }
+      } else {
+        io.stdout(raw.trim());
+      }
+    } catch (err) {
+      if (msg && Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== null) {
+        io.stdout(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: msg.id,
+            error: { code: -32603, message: err instanceof Error ? err.message : "Upstream MCP error" },
+          }),
+        );
+      }
+    }
+  }
+  return 0;
+}
+
+async function handleMcpCommand(positional, flags, options, io) {
+  const target = (positional[1] ?? "all").toLowerCase();
+  const baseUrl = (
+    typeof flags["api-url"] === "string"
+      ? flags["api-url"]
+      : typeof flags.url === "string"
+        ? flags.url
+        : options.env.DP_API_URL ?? DEFAULT_BASE_URL
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const mcpUrl = baseUrl === DEFAULT_BASE_URL ? MCP_SERVER_URL : `${baseUrl}/api/mcp`;
+  const explicitKey = typeof flags.key === "string" ? flags.key.trim() : "";
+
+  if (target === "serve" || target === "stdio") {
+    const serveKey = explicitKey || resolveApiKey({ configDir: options.configDir, env: options.env }) || "";
+    if (!serveKey) {
+      io.stderr("Missing API key for `dealport mcp serve`: set DP_API_KEY, pass --key, or run `npx dealport login`.");
+      return 1;
+    }
+    return runMcpStdioBridge({
+      mcpUrl,
+      apiKey: serveKey,
+      fetchImpl: options.fetch,
+      stdin: options.stdin,
+      io,
+    });
+  }
+
+  const includeKey = Boolean(explicitKey || flags["with-key"]);
+  const resolvedKey = includeKey
+    ? explicitKey || resolveApiKey({ configDir: options.configDir, env: options.env })
+    : "";
+
+  const serverEntry = {
+    type: "http",
+    url: mcpUrl,
+    ...(resolvedKey ? { headers: { Authorization: `Bearer ${resolvedKey}` } } : {}),
+  };
+  const mcpConfigObj = { mcpServers: { dealport: serverEntry } };
+
+  if (target === "json") {
+    io.stdout(JSON.stringify(mcpConfigObj, null, 2));
+    return 0;
+  }
+
+  if (target === "claude") {
+    const cmdLine = resolvedKey
+      ? `claude mcp add --transport http dealport ${mcpUrl} --header "Authorization: Bearer ${resolvedKey}"`
+      : `claude mcp add --transport http dealport ${mcpUrl}`;
+    if (flags.write) {
+      const dest = resolve(options.cwd, typeof flags.path === "string" ? flags.path : ".mcp.json");
+      let existing = {};
+      if (existsSync(dest)) {
+        try {
+          existing = JSON.parse(readFileSync(dest, "utf8"));
+        } catch {
+          existing = {};
+        }
+      }
+      const merged = {
+        ...existing,
+        mcpServers: { ...(existing.mcpServers ?? {}), dealport: serverEntry },
+      };
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+      io.stdout(`Wrote Dealport MCP config to ${dest}\nRun in Claude Code: ${cmdLine}`);
+      return 0;
+    }
+    if (flags.json) {
+      io.stdout(JSON.stringify({ command: cmdLine, mcpUrl, config: mcpConfigObj }, null, 2));
+      return 0;
+    }
+    io.stdout(`Claude Code MCP setup:\n  ${cmdLine}`);
+    return 0;
+  }
+
+  if (target === "cursor") {
+    const cursorEntry = {
+      url: mcpUrl,
+      ...(resolvedKey ? { headers: { Authorization: `Bearer ${resolvedKey}` } } : {}),
+    };
+    const cursorObj = { mcpServers: { dealport: cursorEntry } };
+    if (flags.write) {
+      const dest = resolve(options.cwd, typeof flags.path === "string" ? flags.path : ".cursor/mcp.json");
+      let existing = {};
+      if (existsSync(dest)) {
+        try {
+          existing = JSON.parse(readFileSync(dest, "utf8"));
+        } catch {
+          existing = {};
+        }
+      }
+      const merged = {
+        ...existing,
+        mcpServers: { ...(existing.mcpServers ?? {}), dealport: cursorEntry },
+      };
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+      io.stdout(`Wrote Cursor MCP config to ${dest}`);
+      return 0;
+    }
+    io.stdout(JSON.stringify(cursorObj, null, 2));
+    return 0;
+  }
+
+  if (target === "codex") {
+    const tomlLines = [
+      "[mcp_servers.dealport]",
+      `url = "${mcpUrl}"`,
+      ...(resolvedKey ? [`http_headers = { Authorization = "Bearer ${resolvedKey}" }`] : []),
+    ].join("\n");
+    if (flags.write) {
+      const dest = resolve(options.cwd, typeof flags.path === "string" ? flags.path : ".codex/config.toml");
+      mkdirSync(dirname(dest), { recursive: true });
+      const current = existsSync(dest) ? readFileSync(dest, "utf8") : "";
+      if (!current.includes("[mcp_servers.dealport]")) {
+        writeFileSync(dest, `${current.trimEnd()}${current.trim() ? "\n\n" : ""}${tomlLines}\n`, "utf8");
+      }
+      io.stdout(`Configured Dealport MCP in ${dest}`);
+      return 0;
+    }
+    if (flags.json) {
+      io.stdout(JSON.stringify({ mcpUrl, toml: tomlLines }, null, 2));
+      return 0;
+    }
+    io.stdout(`# Add to ~/.codex/config.toml:\n${tomlLines}`);
+    return 0;
+  }
+
+  if (flags.json) {
+    io.stdout(
+      JSON.stringify(
+        {
+          mcp_url: mcpUrl,
+          llms_txt: LLMS_TXT_URL,
+          claude_code: `claude mcp add --transport http dealport ${mcpUrl}`,
+          mcp_json: mcpConfigObj,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+
+  io.stdout(
+    [
+      `Dealport Remote Streamable HTTP MCP: ${mcpUrl}`,
+      `Agent bootstrap instructions:        ${LLMS_TXT_URL}`,
+      "",
+      "Claude Code:",
+      `  claude mcp add --transport http dealport ${mcpUrl}`,
+      "",
+      "Cursor (.cursor/mcp.json):",
+      `  npx dealport mcp cursor --write`,
+      "",
+      "Codex (~/.codex/config.toml):",
+      `  npx dealport mcp codex`,
+      "",
+      "Claude Desktop / ChatGPT:",
+      `  Add custom connector URL: ${mcpUrl}`,
+    ].join("\n"),
+  );
+  return 0;
+}
+
+/**
+ * @param {readonly string[]} argv
+ * @param {{
+ *   env?: Record<string, string | undefined>;
+ *   fetch?: typeof globalThis.fetch;
+ *   io?: { stdout: (line: string) => void; stderr: (line: string) => void };
+ *   cwd?: string;
+ *   configDir?: string;
+ * }} [options]
+ * @returns {Promise<number>}
+ */
+export async function runCli(argv, options = {}) {
+  const env = options.env ?? process.env;
+  const io = options.io ?? {
+    stdout: (line) => console.log(line),
+    stderr: (line) => console.error(line),
+  };
+  const cwd = options.cwd ?? process.cwd();
+  const configDir = options.configDir;
+
+  const { positional, flags } = parseCliArgs(argv);
+  const rawCmd = positional[0] ?? "help";
+
+  if (flags.version || rawCmd === "version" || rawCmd === "--version") {
+    io.stdout(VERSION);
+    return 0;
+  }
+
+  if (rawCmd === "help" || rawCmd === "--help" || flags.help) {
+    io.stdout(HELP_TEXT);
+    return 0;
+  }
+
+  // Undocumented compatibility alias for legacy scripts calling `dossier <id>`.
+  const cmd = rawCmd === "dossier" ? "record" : rawCmd;
+  const asJson = Boolean(flags.json);
+
+  if (cmd === "mcp") {
+    return handleMcpCommand(positional, flags, { env, cwd, configDir, fetch: options.fetch, stdin: options.stdin }, io);
+  }
+
+  if (cmd === "logout") {
+    const credPath = getCredentialsPath({ configDir, env });
+    const removed = clearStoredCredentials({ configDir, env });
+    if (asJson) {
+      io.stdout(JSON.stringify({ ok: true, removed, path: credPath }, null, 2));
+    } else {
+      io.stdout(removed ? `Removed saved credentials at ${credPath}` : "No saved credentials found.");
+    }
+    return 0;
+  }
+
+  const isWebhookCreateWithUrlFlag =
+    cmd === "webhooks" &&
+    (positional[1] === "create" || positional[1] === "add") &&
+    typeof flags["target-url"] !== "string" &&
+    !positional[2];
+
+  const stored = readStoredCredentials({ configDir, env });
+  const baseUrl = (
+    typeof flags["api-url"] === "string"
+      ? flags["api-url"]
+      : !isWebhookCreateWithUrlFlag && typeof flags.url === "string"
+        ? flags.url
+        : env.DP_API_URL ?? stored?.baseUrl ?? DEFAULT_BASE_URL
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  if (cmd === "login") {
+    const candidateKey = (
+      typeof flags.key === "string" ? flags.key : (positional[1] ?? env.DP_API_KEY ?? "")
+    ).trim();
+    if (!candidateKey) {
+      io.stderr(
+        "Provide an API key with `npx dealport login --key dp_live_...` (create one at https://app.dealport.com/settings/api).",
+      );
+      return 1;
+    }
+    const verifyClient = new Dealport({
+      apiKey: candidateKey,
+      baseUrl,
+      fetch: options.fetch,
+      configDir,
+      env,
+    });
+    try {
+      const bal = await verifyClient.balance();
+      const savedPath = writeStoredCredentials(
+        {
+          apiKey: candidateKey,
+          ...(baseUrl !== DEFAULT_BASE_URL ? { baseUrl } : {}),
+        },
+        { configDir, env },
+      );
+      const d = bal?.data ?? {};
+      if (asJson) {
+        io.stdout(
+          JSON.stringify(
+            {
+              ok: true,
+              credentials_path: savedPath,
+              available_usd: d.available_usd ?? 0,
+              balance_usd: d.balance_usd ?? 0,
+              key_scopes: d.key_scopes ?? null,
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        io.stdout(
+          `Saved API key to ${savedPath} (mode 0600)\n` +
+            `Balance: $${Number(d.available_usd ?? 0).toFixed(2)} available ($${Number(d.balance_usd ?? 0).toFixed(2)} total)`,
+        );
+      }
+      return 0;
+    } catch (err) {
+      if (err instanceof DealportError) {
+        if (asJson && err.payload) io.stdout(JSON.stringify(err.payload, null, 2));
+        else io.stderr(`[${err.code}] ${err.message}`);
+        return err.isInsufficientBalance ? 2 : 1;
+      }
+      io.stderr(err instanceof Error ? err.message : "Login verification failed");
+      return 1;
+    }
+  }
+
+  const apiKey = resolveApiKey({
+    apiKey: typeof flags.key === "string" ? flags.key : undefined,
+    configDir,
+    env,
+  });
+
+  if (!apiKey) {
+    io.stderr(
+      "Missing API key: run `npx dealport login --key dp_live_...`, set DP_API_KEY, or pass --key dp_live_...",
+    );
+    return 1;
+  }
+
+  const client = new Dealport({
+    apiKey,
+    baseUrl,
+    fetch: options.fetch,
+    configDir,
+    env,
+  });
+
+  try {
+    if (cmd === "balance") {
+      const res = await client.balance();
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? {};
+      const scopes = Array.isArray(d.key_scopes) && d.key_scopes.length ? ` · Scopes: ${d.key_scopes.join(",")}` : "";
+      const keyCap =
+        d.key_spend_cap_usd != null ? ` · Key cap: $${Number(d.key_spend_cap_usd).toFixed(2)}/mo` : "";
+      const wsCap =
+        d.monthly_spend_cap_usd != null ? ` · Monthly cap: $${Number(d.monthly_spend_cap_usd).toFixed(2)}/mo` : "";
+      io.stdout(
+        `Balance: $${Number(d.available_usd ?? 0).toFixed(2)} available ($${Number(d.balance_usd ?? 0).toFixed(2)} total)` +
+          keyCap +
+          wsCap +
+          scopes +
+          (d.billing_url ? `\nBilling: ${String(d.billing_url)}` : ""),
+      );
+      return 0;
+    }
+
+    if (cmd === "preview") {
+      const res = await client.previewCompanies(extractCompanyFiltersFromFlags(flags));
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const sample = Array.isArray(res.sample) ? res.sample : [];
+      const lines = [
+        `Matching companies: ${Number(res.matching_count ?? 0).toLocaleString("en-US")}${res.matching_count_more ? "+" : ""}` +
+          ` · Cost: $0.00 · Balance: $${Number(res.remaining_balance_usd ?? 0).toFixed(2)}`,
+        ...sample.map(
+          (s) =>
+            `  - ${s.name} (${[s.city, s.state].filter(Boolean).join(", ") || "US"})` +
+            ` · ${s.industry ?? "Private business"}` +
+            (s.revenue_band ? ` · rev ${s.revenue_band}` : "") +
+            (s.employee_band ? ` · emp ${s.employee_band}` : "") +
+            ` · ${s.id}`,
+        ),
+        ...(res.board_url ? [`Board: ${res.board_url}`] : []),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "search") {
+      const res = await client.searchCompanies(extractCompanyFiltersFromFlags(flags));
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const rows = Array.isArray(res.data) ? res.data : [];
+      const lines = [
+        `Companies returned: ${rows.length}${res.next_cursor ? ` (next --cursor ${res.next_cursor})` : ""}`,
+        ...rows.map((c) => {
+          const loc = [c.city, c.state].filter(Boolean).join(", ") || "-";
+          const ownerStr = c.owner?.name ? ` · Owner: ${c.owner.name}` : "";
+          return (
+            `  - ${c.name} (${loc}) · ${c.industryLabel ?? (c.naics?.[0] ? `NAICS ${c.naics[0]}` : "Business")}` +
+            ` · rev ${formatMoneyBand(c.revenue)} · emp ${formatCountBand(c.employees)}${ownerStr} · ${c.id}`
+          );
+        }),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "buildings") {
+      const borough = typeof flags.borough === "string" ? flags.borough : positional[1];
+      if (!borough) {
+        io.stderr(
+          "Usage: dealport buildings --borough <MN|BK|QN|BX|SI> [--min-units 10] [--loan-due-by 2027] [--loan-holder agency|cmbs|bank] [--signal rent_stabilized|dob_penalties|housing_court|tax_lien|ll97] [--q \"...\"]",
+        );
+        return 1;
+      }
+      const res = await client.searchBuildings({
+        borough,
+        minUnits: typeof flags["min-units"] === "string" ? Number(flags["min-units"]) : undefined,
+        q: typeof flags.q === "string" ? flags.q : undefined,
+        loanDueBy: typeof flags["loan-due-by"] === "string" ? Number(flags["loan-due-by"]) : undefined,
+        loanHolder: typeof flags["loan-holder"] === "string" ? flags["loan-holder"] : undefined,
+        signal: typeof flags.signal === "string" ? flags.signal : undefined,
+        limit: typeof flags.limit === "string" ? Number(flags.limit) : undefined,
+        cursor: typeof flags.cursor === "string" ? flags.cursor : undefined,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const rows = Array.isArray(res.data) ? res.data : [];
+      const lines = [
+        `Buildings returned: ${rows.length}${res.next_cursor ? ` (next --cursor ${res.next_cursor})` : ""}`,
+        ...rows.map((b) => {
+          const loan = b.loan
+            ? ` · loan: ${b.loan.holder_type ?? "lender"}${b.loan.estimated_due_year ? ` due ~${b.loan.estimated_due_year}` : ""}`
+            : "";
+          return (
+            `  - BBL ${b.bbl} · ${b.address} (${b.borough})` +
+            ` · ${b.residential_units ?? 0} units · Owner: ${b.owner_of_record ?? "-"}${loan}`
+          );
+        }),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "record") {
+      const id = positional[1] ?? (typeof flags.id === "string" ? flags.id : "");
+      if (!id) {
+        io.stderr("Usage: dealport record <company_id_or_bbl> [--evidence]");
+        return 1;
+      }
+      const recRes = await client.getRecord(id);
+      let evidenceData = null;
+      if (flags.evidence) {
+        const evRes = await client.getRecordEvidence(id);
+        evidenceData = evRes.data ?? evRes;
+      }
+      if (asJson) {
+        io.stdout(JSON.stringify(evidenceData ? { ...recRes, evidence: evidenceData } : recRes, null, 2));
+        return 0;
+      }
+      const d = recRes.data ?? {};
+      const people = Array.isArray(d.people) ? d.people : [];
+      const facts = Array.isArray(d.facts) ? d.facts : [];
+      const lines = [
+        `${d.name ?? id}${d.summary ? ` - ${d.summary}` : ""}`,
+        ...(d.website || d.phone
+          ? [`Website: ${d.website ?? "-"} · Phone: ${d.phone ?? "-"}`]
+          : []),
+        ...(people.length
+          ? [
+              `Principals (${people.length}): ${people
+                .slice(0, 4)
+                .map((p) => `${p.name}${p.role ? ` (${p.role})` : ""}`)
+                .join(", ")}`,
+            ]
+          : []),
+        ...(facts.length
+          ? [
+              `Cited facts (${facts.length}): ${facts
+                .slice(0, 4)
+                .map((f) => `${f.kind}=${String(f.value)} [${f.basis}]`)
+                .join(", ")}`,
+            ]
+          : []),
+        ...(evidenceData && Array.isArray(evidenceData.evidence)
+          ? [
+              `Evidence citations (${evidenceData.evidence.length}):`,
+              ...evidenceData.evidence
+                .slice(0, 5)
+                .map((ev) => `  - [${ev.basis}] ${ev.statement} (${ev.source?.title ?? "Filing"})`),
+            ]
+          : []),
+        `Cost: $${Number(recRes.cost_usd ?? 0).toFixed(2)} · Balance: $${Number(recRes.remaining_balance_usd ?? 0).toFixed(2)}`,
+        ...(recRes.record_url ? [`Record: ${recRes.record_url}`] : []),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "pages") {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const rawTokens = [];
+      for (const pos of positional.slice(1)) {
+        for (const piece of pos.split(",")) {
+          const trimmed = piece.trim();
+          if (trimmed) rawTokens.push(trimmed);
+        }
+      }
+      for (const flagKey of ["company-ids", "company", "domains", "domain"]) {
+        const f = flags[flagKey];
+        if (typeof f === "string") {
+          rawTokens.push(...f.split(",").map((s) => s.trim()).filter(Boolean));
+        } else if (Array.isArray(f)) {
+          for (const entry of f) rawTokens.push(...entry.split(",").map((s) => s.trim()).filter(Boolean));
+        }
+      }
+      if (rawTokens.length === 0) {
+        io.stderr("Usage: dealport pages <company_id_or_domain...> [--paths /,/about] [--force-refresh]");
+        return 1;
+      }
+      const companyIds = rawTokens.filter((t) => uuidRe.test(t));
+      const domains = rawTokens.filter((t) => !uuidRe.test(t));
+      const pathsFlag = flags.paths;
+      const paths =
+        typeof pathsFlag === "string"
+          ? pathsFlag.split(",").map((s) => s.trim()).filter(Boolean)
+          : Array.isArray(pathsFlag)
+            ? pathsFlag.flatMap((s) => s.split(",").map((p) => p.trim()).filter(Boolean))
+            : undefined;
+      const res = await client.fetchPages({
+        companyIds: companyIds.length ? companyIds : undefined,
+        domains: domains.length ? domains : undefined,
+        paths,
+        forceRefresh: Boolean(flags["force-refresh"] || flags.refresh),
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? res;
+      const items = Array.isArray(d.items) ? d.items : [];
+      const lines = [
+        `Pages read: ${d.count ?? items.length} companies (cached: ${d.cached_count ?? 0}, live: ${d.live_fetched_count ?? 0})` +
+          ` · Cost: $${Number(res.cost_usd ?? d.cost_usd ?? 0).toFixed(2)}` +
+          ` · Balance: $${Number(res.remaining_balance_usd ?? d.remaining_balance_usd ?? 0).toFixed(2)}`,
+        ...items.map((item) => {
+          const pageList = Array.isArray(item.pages) ? item.pages : [];
+          return `  - ${item.domain ?? item.company_id ?? ""} [${item.status ?? "ok"}] · ${pageList.length} pages (${item.total_chars ?? 0} chars)`;
+        }),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "match") {
+      const fileArg =
+        typeof flags.file === "string"
+          ? flags.file
+          : typeof flags["csv-file"] === "string"
+            ? flags["csv-file"]
+            : positional[1];
+      let csvText = typeof flags.csv === "string" ? flags.csv : undefined;
+      if (!csvText && fileArg) {
+        const resolvedFile = resolve(cwd, fileArg);
+        try {
+          csvText = readFileSync(resolvedFile, "utf8");
+        } catch (err) {
+          io.stderr(`Unable to read CSV file "${fileArg}": ${err instanceof Error ? err.message : "read failed"}`);
+          return 1;
+        }
+      }
+      if (!csvText || !csvText.trim()) {
+        io.stderr('Usage: dealport match <file.csv> [--watch] [--project "Mandate Name"]');
+        return 1;
+      }
+      const projectName =
+        typeof flags.project === "string"
+          ? flags.project
+          : typeof flags["project-name"] === "string"
+            ? flags["project-name"]
+            : undefined;
+      const projectId = typeof flags["project-id"] === "string" ? flags["project-id"] : undefined;
+      const res = await client.matchCompanies({
+        csv: csvText,
+        watch: Boolean(flags.watch),
+        projectName,
+        projectId,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? res;
+      const results = Array.isArray(d.results) ? d.results : [];
+      const lines = [
+        `Matched ${d.matched_count ?? 0}/${d.total_input ?? 0} companies` +
+          ` (domain: ${d.domain_matched_count ?? 0}, fuzzy: ${d.fuzzy_matched_count ?? 0})` +
+          ` · Cached owners: ${d.cached_owners_count ?? 0}` +
+          ` · Cost: $${Number(res.cost_usd ?? d.cost_usd ?? 0).toFixed(2)}` +
+          ` · Balance: $${Number(res.remaining_balance_usd ?? d.remaining_balance_usd ?? 0).toFixed(2)}`,
+        ...results
+          .filter((r) => r.matched)
+          .slice(0, 15)
+          .map(
+            (r) =>
+              `  - ${r.company_name} (${[r.city, r.state].filter(Boolean).join(", ") || "-"})` +
+              ` [${r.match_method}]` +
+              (r.cached_owner?.name ? ` · Owner: ${r.cached_owner.name}` : "") +
+              ` · ${r.company_id}`,
+          ),
+        ...(d.board_url ? [`Project Board: ${d.board_url}`] : []),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "owner" || cmd === "contact") {
+      const companyId = positional[1] ?? (typeof flags.company === "string" ? flags.company : "");
+      if (!companyId) {
+        io.stderr(
+          cmd === "owner"
+            ? 'Usage: dealport owner <company_id> [--person "Name"]'
+            : 'Usage: dealport contact <company_id> [--person "Name"] [--role "Title"]',
+        );
+        return 1;
+      }
+      const res =
+        cmd === "owner"
+          ? await client.findOwner(companyId, {
+              person: typeof flags.person === "string" ? flags.person : undefined,
+            })
+          : await client.findContact(companyId, {
+              person: typeof flags.person === "string" ? flags.person : undefined,
+              role: typeof flags.role === "string" ? flags.role : undefined,
+            });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const p = res.person ?? null;
+      io.stdout(
+        `Principal: ${p?.name ?? "None verified"}${p?.role ? ` (${p.role})` : ""}` +
+          ` · Phone: ${res.phone ?? "-"} · Email: ${res.email ?? "-"}` +
+          `\nCost: $${Number(res.cost_usd ?? 0).toFixed(2)} · Balance: $${Number(res.remaining_balance_usd ?? 0).toFixed(2)}` +
+          (res.record_url ? `\nRecord: ${res.record_url}` : ""),
+      );
+      return 0;
+    }
+
+    if (cmd === "research") {
+      const subOrId = positional[1];
+      if (!subOrId) {
+        io.stderr("Usage: dealport research <company_id_or_research_id> [--poll]");
+        return 1;
+      }
+      const pollOpts = {
+        poll: Boolean(flags.poll),
+        pollIntervalMs: typeof flags["interval-ms"] === "string" ? Number(flags["interval-ms"]) : undefined,
+        timeoutMs: typeof flags["timeout-ms"] === "string" ? Number(flags["timeout-ms"]) : undefined,
+      };
+      let res;
+      if (subOrId === "get" || subOrId === "status") {
+        const rid = positional[2] ?? (typeof flags.id === "string" ? flags.id : "");
+        if (!rid) {
+          io.stderr("Usage: dealport research get <research_id> [--poll]");
+          return 1;
+        }
+        res = await client.getResearch(rid, pollOpts);
+      } else if (subOrId === "start") {
+        const cid = positional[2] ?? (typeof flags.company === "string" ? flags.company : "");
+        if (!cid) {
+          io.stderr("Usage: dealport research start <company_id> [--poll]");
+          return 1;
+        }
+        res = await client.researchCompany(cid, pollOpts);
+      } else {
+        try {
+          res = await client.getResearch(subOrId, pollOpts);
+        } catch (err) {
+          if (err instanceof DealportError && err.status === 404) {
+            res = await client.researchCompany(subOrId, pollOpts);
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? res;
+      const fieldEntries = d.fields && typeof d.fields === "object" ? Object.entries(d.fields) : [];
+      const lines = [
+        `Research ${d.research_id ?? ""} · Company: ${d.company?.name ?? "-"} · Status: ${d.status ?? "unknown"}`,
+        ...fieldEntries
+          .filter(([, f]) => f && f.value !== null && f.value !== undefined)
+          .slice(0, 12)
+          .map(([, f]) => `  - ${f.label}: ${typeof f.value === "object" ? JSON.stringify(f.value) : String(f.value)}`),
+        ...(d.note ? [d.note] : []),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "annotate") {
+      const companyId = typeof flags.company === "string" ? flags.company : positional[1];
+      if (!companyId) {
+        io.stderr(
+          'Usage: dealport annotate --company <company_id> [--score 0..100] [--verdict priority|qualified|watch|pass] [--rationale "..."] [--project "Mandate Name"] [--field key=val]',
+        );
+        return 1;
+      }
+      let score;
+      if (typeof flags.score === "string") {
+        const parsed = Number(flags.score);
+        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
+          io.stderr("Invalid --score: must be an integer between 0 and 100");
+          return 1;
+        }
+        score = parsed;
+      }
+      let customFields;
+      try {
+        customFields = parseCustomFieldFlags(flags.field);
+      } catch (err) {
+        io.stderr(err instanceof Error ? err.message : "Invalid --field flag");
+        return 1;
+      }
+      const projectName =
+        typeof flags.project === "string"
+          ? flags.project
+          : typeof flags["project-name"] === "string"
+            ? flags["project-name"]
+            : undefined;
+      const agentLabel =
+        typeof flags["agent-label"] === "string"
+          ? flags["agent-label"]
+          : typeof flags.agent === "string"
+            ? flags.agent
+            : undefined;
+
+      const res = await client.annotateCompanies({
+        items: [
+          {
+            company_id: companyId,
+            ...(score !== undefined ? { score } : {}),
+            ...(typeof flags.verdict === "string" ? { verdict: flags.verdict } : {}),
+            ...(typeof flags.rationale === "string" ? { rationale: flags.rationale } : {}),
+            ...(Object.keys(customFields).length > 0 ? { custom_fields: customFields } : {}),
+          },
+        ],
+        ...(projectName ? { project_name: projectName } : {}),
+        ...(typeof flags["project-id"] === "string" ? { project_id: flags["project-id"] } : {}),
+        ...(agentLabel ? { agent_label: agentLabel } : {}),
+        ...(flags.watch ? { watch: true } : {}),
+        via: "cli",
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? res;
+      io.stdout(
+        `Annotated ${d.updated_count ?? 1} company ($0.00)` + (d.board_url ? `\nProject Board: ${d.board_url}` : ""),
+      );
+      return 0;
+    }
+
+    if (cmd === "annotations") {
+      if (positional[1] === "delete" || positional[1] === "remove") {
+        const rawIds =
+          typeof flags["company-ids"] === "string"
+            ? flags["company-ids"]
+            : typeof flags.company === "string"
+              ? flags.company
+              : positional[2] ?? "";
+        if (!rawIds.trim()) {
+          io.stderr("Usage: dealport annotations delete --company <id1,id2>");
+          return 1;
+        }
+        const res = await client.deleteAnnotations(rawIds);
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const companyFilter =
+        typeof flags["company-ids"] === "string"
+          ? flags["company-ids"]
+          : typeof flags.companies === "string"
+            ? flags.companies
+            : typeof flags.company === "string"
+              ? flags.company
+              : undefined;
+      const res = await client.listAnnotations({
+        companyIds: companyFilter,
+        verdict: typeof flags.verdict === "string" ? flags.verdict : undefined,
+        minScore: typeof flags["min-score"] === "string" ? Number(flags["min-score"]) : undefined,
+        limit: typeof flags.limit === "string" ? Number(flags.limit) : undefined,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? res;
+      const list = Array.isArray(d.annotations) ? d.annotations : [];
+      const lines = [
+        `Annotations: ${d.count ?? list.length} ($0.00)`,
+        ...list.slice(0, 20).map((item) => {
+          const cf =
+            item.custom_fields && typeof item.custom_fields === "object"
+              ? Object.entries(item.custom_fields)
+                  .map(([k, v]) => `${k}=${String(v)}`)
+                  .join(", ")
+              : "";
+          return (
+            `  - ${item.company_id ?? ""}` +
+            (item.score != null ? ` · score ${item.score}` : "") +
+            (item.verdict ? ` · ${item.verdict}` : "") +
+            (item.rationale ? ` - ${item.rationale}` : "") +
+            (cf ? ` [${cf}]` : "")
+          );
+        }),
+        ...(d.board_url ? [`Project Board: ${d.board_url}`] : []),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "projects") {
+      const sub = positional[1] ?? "list";
+      if (sub === "leads") {
+        const projectId = positional[2] ?? (typeof flags["project-id"] === "string" ? flags["project-id"] : "");
+        if (!projectId) {
+          io.stderr("Usage: dealport projects leads <project_id> [--show qualified|review|all] [--limit 25]");
+          return 1;
+        }
+        const res = await client.getProjectLeads(projectId, {
+          show: typeof flags.show === "string" ? flags.show : undefined,
+          limit: typeof flags.limit === "string" ? Number(flags.limit) : undefined,
+          offset: typeof flags.offset === "string" ? Number(flags.offset) : undefined,
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        const leads = Array.isArray(d.leads) ? d.leads : [];
+        const lines = [
+          `Project "${d.project?.name ?? projectId}" (${d.showing ?? "qualified"}): ${leads.length}/${d.total ?? leads.length} leads ($0.00)`,
+          ...leads.map(
+            (l) =>
+              `  - ${l.rank != null ? `#${l.rank} ` : ""}${l.name}` +
+              (l.score != null ? ` · score ${l.score}` : "") +
+              ` [${l.status}] · ${l.record_id ?? "-"}`,
+          ),
+        ];
+        io.stdout(lines.join("\n"));
+        return 0;
+      }
+      const res = await client.listProjects();
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const projects = Array.isArray(res.data) ? res.data : [];
+      const lines = [
+        `Projects: ${projects.length} ($0.00)`,
+        ...projects.map(
+          (p) =>
+            `  - ${p.name} (${p.project_id}) · qualified: ${p.qualified ?? 0}/${p.records ?? 0} · status: ${p.status ?? "-"}`,
+        ),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "watch") {
+      const ids = (positional[1] ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!ids.length) {
+        io.stderr('Usage: dealport watch <company_id_1,company_id_2> [--project "Project Name"]');
+        return 1;
+      }
+      const projectName =
+        typeof flags.project === "string"
+          ? flags.project
+          : typeof flags["project-name"] === "string"
+            ? flags["project-name"]
+            : undefined;
+      const res = await client.watchCompanies(ids, {
+        projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
+        projectName,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? {};
+      io.stdout(
+        `Watched ${d.watched_count ?? ids.length} companies in "${d.project_name ?? projectName ?? "Project"}"` +
+          ` · Cost: $${Number(d.cost_usd ?? 0).toFixed(2)} · Balance: $${Number(d.remaining_balance_usd ?? 0).toFixed(2)}` +
+          (d.board_url ? `\nProject Board: ${d.board_url}` : ""),
+      );
+      return 0;
+    }
+
+    if (cmd === "diff") {
+      const res = await client.whatChanged({
+        days: typeof flags.days === "string" ? Number(flags.days) : undefined,
+        limit: typeof flags.limit === "string" ? Number(flags.limit) : undefined,
+        projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const d = res.data ?? {};
+      io.stdout(
+        `Changes (${d.days ?? 7}d): ${d.changed_count ?? 0} across ${d.changed_companies_count ?? 0} companies ($0.00)` +
+          (d.board_url ? `\nProject Board: ${d.board_url}` : ""),
+      );
+      return 0;
+    }
+
+    if (cmd === "webhooks") {
+      const sub = positional[1] ?? "list";
+      if (sub === "list") {
+        const res = await client.webhooks.list({
+          projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? {};
+        const hooks = Array.isArray(d.webhooks) ? d.webhooks : [];
+        io.stdout(
+          [
+            `Webhooks: ${d.active_count ?? hooks.length} active / ${d.total_count ?? hooks.length} total ($0.00)`,
+            ...hooks.map(
+              (w) => `  - ${w.id ?? w.webhook_id ?? ""} · ${w.target_url ?? ""} [${w.active ? "active" : "paused"}]`,
+            ),
+          ].join("\n"),
+        );
+        return 0;
+      }
+      if (sub === "create" || sub === "add") {
+        const targetUrl =
+          typeof flags["target-url"] === "string"
+            ? flags["target-url"]
+            : positional[2] ?? (typeof flags.url === "string" ? flags.url : undefined);
+        if (!targetUrl) {
+          io.stderr('Usage: dealport webhooks create --url https://... [--name "Listener"]');
+          return 1;
+        }
+        const res = await client.webhooks.create({
+          targetUrl,
+          name: typeof flags.name === "string" ? flags.name : undefined,
+          projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
+          eventTypes:
+            typeof flags.events === "string"
+              ? flags.events.split(",").map((s) => s.trim()).filter(Boolean)
+              : undefined,
+          signalCategories:
+            typeof flags.categories === "string"
+              ? flags.categories.split(",").map((s) => s.trim()).filter(Boolean)
+              : undefined,
+        });
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      if (sub === "test") {
+        const webhookId =
+          typeof flags.id === "string"
+            ? flags.id
+            : typeof flags["webhook-id"] === "string"
+              ? flags["webhook-id"]
+              : positional[2];
+        if (!webhookId) {
+          io.stderr("Usage: dealport webhooks test --id <webhook_id>");
+          return 1;
+        }
+        const res = await client.webhooks.test(webhookId);
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      if (sub === "delete" || sub === "remove") {
+        const webhookId =
+          typeof flags.id === "string"
+            ? flags.id
+            : typeof flags["webhook-id"] === "string"
+              ? flags["webhook-id"]
+              : positional[2];
+        if (!webhookId) {
+          io.stderr("Usage: dealport webhooks delete --id <webhook_id>");
+          return 1;
+        }
+        const res = await client.webhooks.delete(webhookId);
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      io.stderr("Usage: dealport webhooks [list | create --url https://... | test --id <id> | delete --id <id>]");
+      return 1;
+    }
+
+    if (cmd === "blocklist") {
+      const sub = positional[1] ?? "list";
+      if (sub === "list") {
+        const res = await client.blocklist.list({
+          reason: typeof flags.reason === "string" ? flags.reason : undefined,
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? {};
+        const items = Array.isArray(d.entries) ? d.entries : Array.isArray(d.items) ? d.items : [];
+        io.stdout(
+          [
+            `Blocklist entries: ${d.count ?? items.length} ($0.00)`,
+            ...items
+              .slice(0, 25)
+              .map((e) => `  - ${e.domain ?? e.company_name ?? e.id ?? ""} [${e.reason ?? "manual"}]`),
+          ].join("\n"),
+        );
+        return 0;
+      }
+      if (sub === "add") {
+        const rawEntries = positional[2] ?? (typeof flags.entries === "string" ? flags.entries : "");
+        const entries = rawEntries
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (!entries.length) {
+          io.stderr("Usage: dealport blocklist add <domain1,domain2> [--reason nda|portfolio|crm|dead_deal|manual]");
+          return 1;
+        }
+        const res = await client.blocklist.add(entries, {
+          reason: typeof flags.reason === "string" ? flags.reason : undefined,
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+        } else {
+          io.stdout(`Added ${entries.length} exclusion(s) to blocklist ($0.00)`);
+        }
+        return 0;
+      }
+      if (sub === "remove" || sub === "delete") {
+        const domain = typeof flags.domain === "string" ? flags.domain : positional[2];
+        const blockId = typeof flags["block-id"] === "string" ? flags["block-id"] : undefined;
+        const companyName = typeof flags["company-name"] === "string" ? flags["company-name"] : undefined;
+        if (!domain && !blockId && !companyName) {
+          io.stderr("Usage: dealport blocklist remove --domain <domain> | --block-id <id>");
+          return 1;
+        }
+        const res = await client.blocklist.remove({ domain, blockId, companyName });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+        } else {
+          io.stdout("Removed entry from blocklist ($0.00)");
+        }
+        return 0;
+      }
+      io.stderr("Usage: dealport blocklist [list | add <d1,d2> | remove --domain <d>]");
+      return 1;
+    }
+
+    if (cmd === "flags" || cmd === "flag") {
+      const sub = cmd === "flag" ? "create" : (positional[1] ?? "list");
+      if (sub === "list") {
+        const companyFilter =
+          typeof flags["company-id"] === "string"
+            ? flags["company-id"]
+            : typeof flags.company === "string"
+              ? flags.company
+              : undefined;
+        const typeFilter =
+          typeof flags["flag-type"] === "string"
+            ? flags["flag-type"]
+            : typeof flags.type === "string"
+              ? flags.type
+              : undefined;
+        const res = await client.flags.list({
+          companyId: companyFilter,
+          flagType: typeFilter,
+          status: typeof flags.status === "string" ? flags.status : undefined,
+          limit: typeof flags.limit === "string" ? Number(flags.limit) : undefined,
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        const list = Array.isArray(d.flags) ? d.flags : [];
+        io.stdout(
+          [
+            `Fact flags: ${d.count ?? list.length} ($0.00)`,
+            ...list
+              .slice(0, 20)
+              .map(
+                (item) =>
+                  `  - ${item.company_id ?? ""} · ${item.flag_type ?? ""} [${item.status ?? "open"}] - ${item.summary ?? ""}`,
+              ),
+          ].join("\n"),
+        );
+        return 0;
+      }
+      if (sub === "create" || sub === "add") {
+        const companyId =
+          typeof flags.company === "string"
+            ? flags.company
+            : typeof flags["company-id"] === "string"
+              ? flags["company-id"]
+              : positional[cmd === "flag" ? 1 : 2];
+        const flagType =
+          typeof flags.type === "string"
+            ? flags.type
+            : typeof flags["flag-type"] === "string"
+              ? flags["flag-type"]
+              : undefined;
+        const summary = typeof flags.summary === "string" ? flags.summary : undefined;
+        if (!companyId || !flagType || !summary) {
+          io.stderr(
+            'Usage: dealport flags create --company <company_id> --type <acquired_or_merged|owner_changed_or_retired|wrong_contact|closed_or_inactive|capability_or_size_mismatch|other> --summary "..."',
+          );
+          return 1;
+        }
+        const res = await client.flags.create({
+          companyId,
+          flagType,
+          summary,
+          fieldName:
+            typeof flags["field-name"] === "string"
+              ? flags["field-name"]
+              : typeof flags.field === "string"
+                ? flags.field
+                : undefined,
+          suggestedFix:
+            typeof flags["suggested-fix"] === "string"
+              ? flags["suggested-fix"]
+              : typeof flags.fix === "string"
+                ? flags.fix
+                : undefined,
+          sourceUrl:
+            typeof flags["source-url"] === "string"
+              ? flags["source-url"]
+              : typeof flags.source === "string"
+                ? flags.source
+                : undefined,
+          agentLabel:
+            typeof flags["agent-label"] === "string"
+              ? flags["agent-label"]
+              : typeof flags.agent === "string"
+                ? flags.agent
+                : undefined,
+          via: "cli",
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        const flagObj = d.flag ?? {};
+        io.stdout(
+          `Flagged ${flagObj.company_id ?? companyId} (${flagObj.flag_type ?? flagType}) · Status: ${flagObj.status ?? "open"} ($0.00)` +
+            (d.record_url ? `\nRecord: ${d.record_url}` : ""),
+        );
+        return 0;
+      }
+      if (sub === "resolve") {
+        const flagId =
+          typeof flags.id === "string"
+            ? flags.id
+            : typeof flags["flag-id"] === "string"
+              ? flags["flag-id"]
+              : positional[2];
+        const status = typeof flags.status === "string" ? flags.status : undefined;
+        if (!flagId || !status) {
+          io.stderr('Usage: dealport flags resolve --id <flag_id> --status <promoted|dismissed> [--note "..."]');
+          return 1;
+        }
+        const res = await client.flags.resolve({
+          flagId,
+          status,
+          resolutionNote: typeof flags.note === "string" ? flags.note : undefined,
+        });
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      io.stderr("Usage: dealport flags [list | create | resolve]");
+      return 1;
+    }
+
+    if (cmd === "avery") {
+      const sub = positional[1] ?? "status";
+      if (sub === "status") {
+        const res = await client.avery.status();
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        io.stdout(
+          `Avery (Dealport's AI outreach specialist) · Cost: $0.00` +
+            (d.board_url ? `\nAvery Board: ${d.board_url}` : "") +
+            `\n${JSON.stringify(d, null, 2)}`,
+        );
+        return 0;
+      }
+      if (sub === "reach-out") {
+        if (!flags.yes) {
+          io.stderr(
+            "Safety gate: `dealport avery reach-out` sends live outreach to a business owner ($0.02/email). Confirm with the human user first, then re-run with `--yes`.",
+          );
+          return 1;
+        }
+        const res = await client.avery.reachOut({
+          suggestionId: typeof flags.suggestion === "string" ? flags.suggestion : undefined,
+          companyId:
+            typeof flags.company === "string"
+              ? flags.company
+              : typeof flags["company-id"] === "string"
+                ? flags["company-id"]
+                : undefined,
+          companyName: typeof flags["company-name"] === "string" ? flags["company-name"] : undefined,
+          domain: typeof flags.domain === "string" ? flags.domain : undefined,
+          intent: typeof flags.intent === "string" ? flags.intent : undefined,
+          mode: typeof flags.mode === "string" ? flags.mode : undefined,
+          message: typeof flags.message === "string" ? flags.message : undefined,
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+        } else {
+          io.stdout(`Queued Avery outreach:\n${JSON.stringify(res.data ?? res, null, 2)}`);
+        }
+        return 0;
+      }
+      if (sub === "accept-intro") {
+        if (!flags.yes) {
+          io.stderr(
+            "Safety gate: `dealport avery accept-intro` accepts a double-opt-in Warm Yes owner introduction ($25.00). Confirm with the human user first, then re-run with `--yes`.",
+          );
+          return 1;
+        }
+        const convId = typeof flags.conversation === "string" ? flags.conversation : positional[2];
+        if (!convId) {
+          io.stderr("Usage: dealport avery accept-intro --conversation <conversation_id> --yes");
+          return 1;
+        }
+        const res = await client.avery.acceptIntro(convId);
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+        } else {
+          io.stdout(`Accepted Warm Yes introduction:\n${JSON.stringify(res.data ?? res, null, 2)}`);
+        }
+        return 0;
+      }
+      io.stderr("Usage: dealport avery [status | reach-out --yes | accept-intro --conversation <id> --yes]");
+      return 1;
+    }
+
+    io.stderr(`Unknown command: "${rawCmd}". Run \`dealport --help\` for usage.`);
+    return 1;
+  } catch (err) {
+    if (err instanceof DealportError) {
+      if (asJson && err.payload) {
+        io.stdout(JSON.stringify(err.payload, null, 2));
+      } else {
+        io.stderr(`[${err.code}] ${err.message}`);
+      }
+      return err.isInsufficientBalance ? 2 : 1;
+    }
+    io.stderr(err instanceof Error ? err.message : "Unexpected CLI error");
+    return 1;
+  }
+}

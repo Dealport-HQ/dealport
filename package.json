@@ -1,0 +1,53 @@
+{
+  "name": "dealport",
+  "version": "0.1.0",
+  "description": "Official Dealport CLI, TypeScript/JS SDK, MCP installer, and AI agent skills: the SMB knowledge layer for agents and humans.",
+  "type": "module",
+  "bin": {
+    "dealport": "./bin/dealport.mjs"
+  },
+  "main": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    },
+    "./cli": {
+      "default": "./src/cli.mjs"
+    },
+    "./openapi.json": "./openapi/openapi.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "src",
+    "skills",
+    "openapi",
+    "server.json",
+    "skills.sh.json",
+    "mcp.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/dealport.test.mjs"
+  },
+  "keywords": [
+    "dealport",
+    "smb",
+    "private-companies",
+    "commercial-real-estate",
+    "origination",
+    "mcp",
+    "cli",
+    "sdk",
+    "ai-agents"
+  ],
+  "author": "Dealport (https://dealport.com)",
+  "homepage": "https://dealport.com",
+  "license": "MIT"
+}

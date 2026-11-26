@@ -1,0 +1,1091 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { describe, it, before, after } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+import { parseCliArgs, parseCustomFieldFlags, runCli } from "../src/cli.mjs";
+import {
+  clearStoredCredentials,
+  Dealport,
+  DealportError,
+  getCredentialsPath,
+  MCP_SERVER_URL,
+  readStoredCredentials,
+  writeStoredCredentials,
+} from "../src/index.mjs";
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+const SAMPLE_UUID_1 = "11111111-2222-3333-4444-555555555555";
+const SAMPLE_UUID_2 = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+const RESEARCH_UUID = "99999999-8888-7777-6666-555555555555";
+
+function createIoCapture() {
+  const out = [];
+  const err = [];
+  return {
+    out,
+    err,
+    stdout: (line) => out.push(line),
+    stderr: (line) => err.push(line),
+    stdoutText: () => out.join("\n"),
+    stderrText: () => err.join("\n"),
+  };
+}
+
+describe("Dealport CLI & SDK end-to-end suite", () => {
+  let server;
+  let baseUrl;
+  let requests = [];
+  let researchPollCount = 0;
+  let tempDir;
+
+  before(async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "dealport-public-test-"));
+
+    server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      let parsedBody = null;
+      if (rawBody) {
+        try {
+          parsedBody = JSON.parse(rawBody);
+        } catch {
+          parsedBody = rawBody;
+        }
+      }
+
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      requests.push({
+        method: req.method,
+        pathname: url.pathname,
+        search: url.search,
+        query: Object.fromEntries(url.searchParams.entries()),
+        auth: req.headers.authorization ?? null,
+        body: parsedBody,
+      });
+
+      const send = (status, payload) => {
+        res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify(payload));
+      };
+
+      if (url.pathname === "/api/v1/health") {
+        return send(200, { ok: true, status: "healthy" });
+      }
+
+      const auth = req.headers.authorization ?? "";
+      if (!auth.startsWith("Bearer dp_")) {
+        return send(401, { error: "unauthorized", message: "Missing active API key." });
+      }
+      if (auth === "Bearer dp_depleted_key") {
+        return send(402, {
+          error: "insufficient_balance",
+          code: "insufficient_balance",
+          balance_usd: 0,
+          needed_usd: 0.25,
+          remaining_balance_usd: 0,
+          billing_url: "https://app.dealport.com/settings/billing",
+          message: "Top up your balance at https://app.dealport.com/settings/billing.",
+        });
+      }
+
+      if (url.pathname === "/api/v1/balance" && req.method === "GET") {
+        return send(200, {
+          data: {
+            billing: "pay_as_you_go",
+            enterprise_tier: null,
+            balance_usd: 5.0,
+            available_usd: 4.75,
+            monthly_spend_cap_usd: 100.0,
+            key_spend_cap_usd: 25.0,
+            key_scopes: ["read", "watch", "owners", "avery", "blocklist"],
+            auto_reload_usd: null,
+            auto_accept_warm_yes: false,
+            rates_usd: {
+              record: 0.01,
+              contact: 0.25,
+              research: 0.5,
+              watch_monthly: 0.05,
+              avery_try: 1.0,
+              avery_warm_yes: 25.0,
+            },
+            action_rates_usd: {
+              preview_companies: 0,
+              record: 0.01,
+              owner_hit: 0.25,
+              owner_miss: 0,
+              research: 0.5,
+              watch_monthly: 0.05,
+              watch_weekly_diff: 0,
+              avery_try: 1.0,
+              avery_warm_yes: 25.0,
+            },
+            billing_url: "https://app.dealport.com/settings/billing",
+          },
+        });
+      }
+
+      if (url.pathname === "/api/v1/companies/preview" && req.method === "POST") {
+        return send(200, {
+          matching_count: 1420,
+          matching_count_more: false,
+          tam_gate_minimum: 750,
+          tam_gate_passed: true,
+          sample: [
+            {
+              id: SAMPLE_UUID_1,
+              name: "Buckeye Climate Control LLC",
+              city: "Columbus",
+              state: "OH",
+              industry: "Plumbing & HVAC",
+              employee_band: "35",
+              revenue_band: "$6.2M (filed)",
+              independent: true,
+            },
+          ],
+          cost_usd: 0,
+          remaining_balance_usd: 4.75,
+          board_url: "https://app.dealport.com/find?state=OH",
+        });
+      }
+
+      if (url.pathname === "/api/v1/companies" && req.method === "GET") {
+        return send(200, {
+          data: [
+            {
+              id: SAMPLE_UUID_1,
+              name: "Buckeye Climate Control LLC",
+              city: "Columbus",
+              state: "OH",
+              zip: "43215",
+              naics: ["238220"],
+              industry: ["hvac_contractor"],
+              industryLabel: "HVAC contractor",
+              phone: "+16145550100",
+              website: "buckeyeclimate.example",
+              revenue: { value: 6_200_000, low: null, high: null, basis: "filed" },
+              employees: { value: 35, low: null, high: null, basis: "observed" },
+              owner: { name: "Martin Kowalski", role: "President" },
+              sources: 4,
+              portfolio: null,
+              foundedYear: 1994,
+            },
+          ],
+          next_cursor: "25",
+        });
+      }
+
+      if (url.pathname === "/api/v1/buildings" && req.method === "GET") {
+        return send(200, {
+          data: [
+            {
+              bbl: "3012340056",
+              borough: url.searchParams.get("borough") ?? "BK",
+              address: "412 Atlantic Avenue",
+              owner_of_record: "ATLANTIC REALTY HOLDINGS LLC",
+              residential_units: 36,
+              building_class: "C7",
+              year_built: 1928,
+              zoning: "R7A",
+              rent_stabilized_units: 28,
+              loan: { holder_type: "bank", estimated_due_year: 2027 },
+            },
+          ],
+          next_cursor: null,
+        });
+      }
+
+      if (url.pathname === `/api/v1/records/${SAMPLE_UUID_1}/evidence` && req.method === "GET") {
+        return send(200, {
+          data: {
+            schemaVersion: 1,
+            company: {
+              id: SAMPLE_UUID_1,
+              name: "Buckeye Climate Control LLC",
+              website: "https://buckeyeclimate.example",
+              summary: null,
+            },
+            revision: "abc123",
+            fetchedAt: "2026-11-26T00:00:00Z",
+            evidence: [
+              {
+                id: "ev_1",
+                statement: "Active Ohio HV contractor license #HV-44812",
+                source: { url: "https://elicense.ohio.gov", title: "Ohio Construction Industry Licensing Board" },
+                observedAt: "2026-10-01",
+                basis: "filed",
+              },
+            ],
+            limitations: [],
+          },
+        });
+      }
+
+      if (url.pathname.startsWith("/api/v1/records/") && req.method === "GET") {
+        const id = decodeURIComponent(url.pathname.slice("/api/v1/records/".length));
+        return send(200, {
+          data: {
+            id,
+            kind: id === "3012340056" ? "building" : "company",
+            name: id === "3012340056" ? "412 Atlantic Avenue" : "Buckeye Climate Control LLC",
+            summary: "Commercial HVAC installation and preventative maintenance contractor in Central Ohio.",
+            website: "https://buckeyeclimate.example",
+            phone: "+16145550100",
+            facts: [
+              {
+                kind: "revenue",
+                value: 6200000,
+                as_of: "2025-12-31",
+                basis: "filed",
+                source: { name: "Public filing", url: null },
+              },
+            ],
+            details: [],
+            people: [
+              {
+                name: "Martin Kowalski",
+                role: "President",
+                owner: true,
+                phone: null,
+                email: null,
+                sources: ["Ohio Secretary of State"],
+              },
+            ],
+            identifiers: [{ type: "NAICS", values: ["238220"] }],
+            sources: [{ name: "Ohio Secretary of State", url: "https://businesssearch.ohiosos.gov" }],
+          },
+          cost_usd: 0.01,
+          remaining_balance_usd: 4.74,
+          record_url: `https://app.dealport.com/companies/${id}`,
+        });
+      }
+
+      if (url.pathname === "/api/v1/pages" && req.method === "POST") {
+        return send(200, {
+          data: {
+            items: [
+              {
+                company_id: SAMPLE_UUID_1,
+                domain: "buckeyeclimate.example",
+                company_name: "Buckeye Climate Control LLC",
+                cached: true,
+                status: "cached",
+                fetched_at: "2026-11-25T12:00:00Z",
+                total_chars: 1840,
+                pages: [
+                  {
+                    path: "/",
+                    url: "https://buckeyeclimate.example/",
+                    status: 200,
+                    title: "Buckeye Climate Control",
+                    markdown: "# Buckeye Climate Control\n\nCommercial chillers, boilers, and 24/7 service.",
+                    char_count: 72,
+                  },
+                ],
+                record_url: `https://app.dealport.com/companies/${SAMPLE_UUID_1}`,
+              },
+            ],
+            count: 1,
+            live_fetched_count: 0,
+            cached_count: 1,
+            unreachable_count: 0,
+            cost_usd: 0,
+            remaining_balance_usd: 4.74,
+          },
+          cost_usd: 0,
+          remaining_balance_usd: 4.74,
+        });
+      }
+
+      if (url.pathname === "/api/v1/companies/match" && req.method === "POST") {
+        return send(200, {
+          data: {
+            results: [
+              {
+                index: 0,
+                external_id: "ERP-100",
+                input: {
+                  name: "Buckeye Climate Control",
+                  domain: "buckeyeclimate.example",
+                  city: "Columbus",
+                  state: "OH",
+                },
+                matched: true,
+                match_method: "domain_exact",
+                company_id: SAMPLE_UUID_1,
+                company_name: "Buckeye Climate Control LLC",
+                domain: "buckeyeclimate.example",
+                city: "Columbus",
+                state: "OH",
+                naics: ["238220"],
+                industry: "HVAC contractor",
+                cached_owner: { name: "Martin Kowalski", role: "President", resolved_at: "2026-11-20T00:00:00Z" },
+                record_url: `https://app.dealport.com/companies/${SAMPLE_UUID_1}`,
+              },
+            ],
+            total_input: 2,
+            matched_count: 1,
+            unmatched_count: 1,
+            domain_matched_count: 1,
+            fuzzy_matched_count: 0,
+            cached_owners_count: 1,
+            matched_company_ids: [SAMPLE_UUID_1],
+            cost_usd: parsedBody?.watch ? 0.05 : 0,
+            remaining_balance_usd: parsedBody?.watch ? 4.69 : 4.74,
+            board_url: "https://app.dealport.com/projects",
+          },
+          cost_usd: parsedBody?.watch ? 0.05 : 0,
+          remaining_balance_usd: parsedBody?.watch ? 4.69 : 4.74,
+        });
+      }
+
+      if ((url.pathname === "/api/v1/owners" || url.pathname === "/api/v1/contacts") && req.method === "POST") {
+        if (parsedBody?.company_id === SAMPLE_UUID_2) {
+          return send(200, {
+            company: { id: SAMPLE_UUID_2, name: "Unlisted Holdings LLC" },
+            person: null,
+            phone: null,
+            email: null,
+            sources: [],
+            cost_usd: 0,
+            remaining_balance_usd: 4.74,
+            record_url: `https://app.dealport.com/companies/${SAMPLE_UUID_2}`,
+            note: "No phone or email was found for this person; nothing was charged.",
+          });
+        }
+        return send(200, {
+          company: { id: SAMPLE_UUID_1, name: "Buckeye Climate Control LLC" },
+          person: { name: parsedBody?.person ?? "Martin Kowalski", role: parsedBody?.role ?? "President" },
+          phone: "+16145550199",
+          email: "mkowalski@buckeyeclimate.example",
+          sources: [{ url: "https://businesssearch.ohiosos.gov", title: "Ohio Secretary of State" }],
+          cost_usd: 0.25,
+          remaining_balance_usd: 4.49,
+          record_url: `https://app.dealport.com/companies/${SAMPLE_UUID_1}`,
+        });
+      }
+
+      if (url.pathname === "/api/v1/research" && req.method === "POST") {
+        researchPollCount = 0;
+        return send(202, {
+          data: {
+            research_id: RESEARCH_UUID,
+            company: { id: parsedBody?.company_id ?? SAMPLE_UUID_1, name: "Buckeye Climate Control LLC" },
+            status: "running",
+            fields: {},
+            sources: [],
+            note: "Research started.",
+          },
+        });
+      }
+
+      if (url.pathname.startsWith("/api/v1/research/") && req.method === "GET") {
+        const id = decodeURIComponent(url.pathname.slice("/api/v1/research/".length));
+        if (id !== RESEARCH_UUID) {
+          return send(404, { error: "not_found", message: "This workspace has no research with that id." });
+        }
+        researchPollCount += 1;
+        const done = researchPollCount >= 2;
+        return send(200, {
+          data: {
+            research_id: RESEARCH_UUID,
+            company: { id: SAMPLE_UUID_1, name: "Buckeye Climate Control LLC" },
+            status: done ? "done" : "running",
+            fields: done
+              ? {
+                  owner_name: { label: "Owner", status: "found", value: "Martin Kowalski", sources: [1] },
+                }
+              : {},
+            sources: done ? [{ n: 1, url: "https://businesssearch.ohiosos.gov", title: "State filing" }] : [],
+          },
+        });
+      }
+
+      if (url.pathname === "/api/v1/annotations") {
+        if (req.method === "GET") {
+          return send(200, {
+            data: {
+              count: 1,
+              annotations: [
+                {
+                  company_id: SAMPLE_UUID_1,
+                  score: 92,
+                  verdict: "priority",
+                  rationale: "Strong B2B HVAC fit",
+                  custom_fields: { b2b: true },
+                },
+              ],
+              board_url: "https://app.dealport.com/projects",
+            },
+          });
+        }
+        if (req.method === "POST") {
+          return send(200, {
+            data: {
+              updated_count: parsedBody?.items?.length ?? 1,
+              board_url: "https://app.dealport.com/projects",
+            },
+          });
+        }
+        if (req.method === "DELETE") {
+          return send(200, { data: { ok: true, deleted_count: 1, cost_usd: 0 } });
+        }
+      }
+
+      if (url.pathname === "/api/v1/lists/save" && req.method === "POST") {
+        return send(200, {
+          ok: true,
+          projectId: SAMPLE_UUID_2,
+          projectName: parsedBody?.projectName ?? "Saved Targets",
+          savedCount: parsedBody?.companyIds?.length ?? 0,
+          watching: Boolean(parsedBody?.watch),
+        });
+      }
+
+      if (url.pathname === "/api/v1/projects" && req.method === "GET") {
+        return send(200, {
+          data: [
+            {
+              project_id: SAMPLE_UUID_2,
+              name: "Ohio HVAC Mandate",
+              status: "Active",
+              records: 12,
+              qualified: 5,
+              disqualified: 7,
+              awaiting_review: 0,
+              last_run: "2026-11-25",
+              link: `https://app.dealport.com/projects/${SAMPLE_UUID_2}`,
+            },
+          ],
+        });
+      }
+
+      if (url.pathname === `/api/v1/projects/${SAMPLE_UUID_2}/leads` && req.method === "GET") {
+        return send(200, {
+          data: {
+            project: { project_id: SAMPLE_UUID_2, name: "Ohio HVAC Mandate" },
+            showing: url.searchParams.get("show") ?? "qualified",
+            total: 1,
+            offset: 0,
+            leads: [{ rank: 1, name: "Buckeye Climate Control LLC", record_id: SAMPLE_UUID_1, status: "qualified", score: 92 }],
+          },
+        });
+      }
+
+      if (url.pathname === "/api/v1/watch") {
+        if (req.method === "GET") {
+          return send(200, {
+            data: {
+              days: Number(url.searchParams.get("days") ?? 7),
+              changed_count: 2,
+              changed_companies_count: 1,
+              changes: [],
+              board_url: "https://app.dealport.com/projects",
+            },
+          });
+        }
+        if (req.method === "POST") {
+          return send(200, {
+            data: {
+              project_id: SAMPLE_UUID_2,
+              project_name: parsedBody?.project_name ?? "Ohio HVAC Mandate",
+              watched_count: parsedBody?.company_ids?.length ?? 1,
+              newly_charged_count: 1,
+              cost_usd: 0.05,
+              remaining_balance_usd: 4.44,
+              board_url: "https://app.dealport.com/projects",
+            },
+          });
+        }
+      }
+
+      if (url.pathname === "/api/v1/watch/webhooks") {
+        if (req.method === "GET") {
+          return send(200, {
+            data: {
+              ok: true,
+              active_count: 1,
+              total_count: 1,
+              webhooks: [{ id: "wh_1", target_url: "https://hooks.example.com/dp", active: true }],
+            },
+          });
+        }
+        if (req.method === "POST") {
+          if (parsedBody?.action === "test") {
+            return send(200, { data: { ok: true, tested: parsedBody.webhook_id } });
+          }
+          return send(201, {
+            data: {
+              ok: true,
+              webhook: { id: "wh_2", target_url: parsedBody?.target_url, active: true },
+              signing_secret: "whsec_test_123",
+            },
+          });
+        }
+        if (req.method === "PATCH") {
+          return send(200, { data: { ok: true, webhook: { id: parsedBody?.webhook_id, active: parsedBody?.active } } });
+        }
+        if (req.method === "DELETE") {
+          return send(200, { data: { ok: true, deleted: true, webhook_id: parsedBody?.webhook_id } });
+        }
+      }
+
+      if (url.pathname === "/api/v1/blocklist") {
+        if (req.method === "GET") {
+          return send(200, {
+            data: { count: 1, entries: [{ id: "bl_1", domain: "portfoliofirm.example", reason: "portfolio" }] },
+          });
+        }
+        if (req.method === "POST") {
+          return send(200, { data: { ok: true, added: parsedBody?.entries?.length ?? 0 } });
+        }
+        if (req.method === "DELETE") {
+          return send(200, { data: { ok: true, removed: 1 } });
+        }
+      }
+
+      if (url.pathname === "/api/v1/flags") {
+        if (req.method === "GET") {
+          return send(200, {
+            data: {
+              count: 1,
+              flags: [{ id: "fl_1", company_id: SAMPLE_UUID_1, flag_type: "owner_changed_or_retired", status: "open", summary: "Retired in 2025" }],
+            },
+          });
+        }
+        if (req.method === "POST") {
+          return send(200, {
+            data: {
+              flag: { id: "fl_2", company_id: parsedBody?.company_id, flag_type: parsedBody?.flag_type, status: "open" },
+            },
+          });
+        }
+        if (req.method === "PATCH") {
+          return send(200, { data: { ok: true, flag_id: parsedBody?.flag_id, status: parsedBody?.status } });
+        }
+      }
+
+      if (url.pathname === "/api/v1/avery") {
+        if (req.method === "GET") {
+          return send(200, {
+            data: {
+              ok: true,
+              active_conversations: 2,
+              warm_yes_pending: 1,
+              cost_usd: 0,
+              board_url: "https://app.dealport.com/avery",
+            },
+          });
+        }
+        if (req.method === "POST") {
+          return send(200, {
+            data: {
+              ok: true,
+              action: parsedBody?.action,
+              cost_usd: parsedBody?.action === "accept_intro" ? 25.0 : 1.0,
+            },
+          });
+        }
+      }
+
+      return send(404, { error: "not_found", message: `Unhandled test route ${req.method} ${url.pathname}` });
+    });
+
+    await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolveClose) => server.close(resolveClose));
+    }
+    if (tempDir && existsSync(tempDir)) {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("parses CLI arguments and custom --field scalar types accurately", () => {
+    const parsed = parseCliArgs([
+      "annotate",
+      "--company",
+      SAMPLE_UUID_1,
+      "--score=95",
+      "--field",
+      "b2b=true",
+      "--field",
+      "locations=3",
+      "--field",
+      "notes=null",
+      "--watch",
+    ]);
+    assert.deepEqual(parsed.positional, ["annotate"]);
+    assert.equal(parsed.flags.company, SAMPLE_UUID_1);
+    assert.equal(parsed.flags.score, "95");
+    assert.equal(parsed.flags.watch, true);
+
+    const fields = parseCustomFieldFlags(parsed.flags.field);
+    assert.deepEqual(fields, { b2b: true, locations: 3, notes: null });
+  });
+
+  it("verifies login against GET /api/v1/balance, writes 0600 credentials.json, and supports logout", async () => {
+    const configDir = join(tempDir, "cfg-login");
+    const io = createIoCapture();
+    requests = [];
+
+    const code = await runCli(["login", "--key", "dp_live_test_123", "--api-url", baseUrl], {
+      configDir,
+      env: {},
+      io,
+    });
+    assert.equal(code, 0);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].pathname, "/api/v1/balance");
+    assert.equal(requests[0].auth, "Bearer dp_live_test_123");
+
+    const credPath = getCredentialsPath({ configDir });
+    assert.equal(existsSync(credPath), true);
+    const mode = statSync(credPath).mode & 0o777;
+    assert.equal(mode, 0o600);
+
+    const stored = readStoredCredentials({ configDir });
+    assert.equal(stored?.apiKey, "dp_live_test_123");
+    assert.equal(stored?.baseUrl, baseUrl);
+
+    // Subsequent balance command uses saved credentials without DP_API_KEY or --key
+    const balIo = createIoCapture();
+    const balCode = await runCli(["balance"], { configDir, env: {}, io: balIo });
+    assert.equal(balCode, 0);
+    assert.match(balIo.stdoutText(), /Balance: \$4\.75 available \(\$5\.00 total\)/);
+
+    // Logout removes credentials
+    const outIo = createIoCapture();
+    const outCode = await runCli(["logout"], { configDir, env: {}, io: outIo });
+    assert.equal(outCode, 0);
+    assert.equal(existsSync(credPath), false);
+    assert.equal(clearStoredCredentials({ configDir }), false);
+  });
+
+  it("supports preview, search, buildings, record (--evidence + silent compat alias), and pages", async () => {
+    const env = { DP_API_KEY: "dp_live_abc", DP_API_URL: baseUrl };
+
+    // preview
+    requests = [];
+    const prevIo = createIoCapture();
+    const prevCode = await runCli(
+      [
+        "preview",
+        "--state",
+        "oh",
+        "--naics",
+        "238220",
+        "--min-employees",
+        "15",
+        "--min-revenue",
+        "2000000",
+        "--independent",
+      ],
+      { env, io: prevIo },
+    );
+    assert.equal(prevCode, 0);
+    assert.equal(requests[0].pathname, "/api/v1/companies/preview");
+    assert.equal(requests[0].body.state, "OH");
+    assert.deepEqual(requests[0].body.naics, ["238220"]);
+    assert.equal(requests[0].body.independent, true);
+    assert.match(prevIo.stdoutText(), /Matching companies: 1,420/);
+
+    // search
+    requests = [];
+    const searchIo = createIoCapture();
+    const searchCode = await runCli(["search", "--state", "OH", "--naics", "238220", "--limit", "5"], {
+      env,
+      io: searchIo,
+    });
+    assert.equal(searchCode, 0);
+    assert.equal(requests[0].pathname, "/api/v1/companies");
+    assert.equal(requests[0].query.state, "OH");
+    assert.equal(requests[0].query.limit, "5");
+    assert.match(searchIo.stdoutText(), /Buckeye Climate Control LLC/);
+
+    // buildings
+    requests = [];
+    const bldgIo = createIoCapture();
+    const bldgCode = await runCli(
+      ["buildings", "--borough", "bk", "--min-units", "20", "--loan-due-by", "2027", "--loan-holder", "bank"],
+      { env, io: bldgIo },
+    );
+    assert.equal(bldgCode, 0);
+    assert.equal(requests[0].pathname, "/api/v1/buildings");
+    assert.equal(requests[0].query.borough, "BK");
+    assert.equal(requests[0].query.min_units, "20");
+    assert.equal(requests[0].query.loan_due_by, "2027");
+    assert.match(bldgIo.stdoutText(), /BBL 3012340056/);
+
+    // record --evidence
+    requests = [];
+    const recIo = createIoCapture();
+    const recCode = await runCli(["record", SAMPLE_UUID_1, "--evidence", "--json"], { env, io: recIo });
+    assert.equal(recCode, 0);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].pathname, `/api/v1/records/${SAMPLE_UUID_1}`);
+    assert.equal(requests[1].pathname, `/api/v1/records/${SAMPLE_UUID_1}/evidence`);
+    const recJson = JSON.parse(recIo.stdoutText());
+    assert.equal(recJson.data.name, "Buckeye Climate Control LLC");
+    assert.equal(recJson.evidence.evidence.length, 1);
+
+    // undocumented compatibility alias `dossier` routes silently to `record`
+    requests = [];
+    const compatIo = createIoCapture();
+    const compatCode = await runCli(["dossier", SAMPLE_UUID_1], { env, io: compatIo });
+    assert.equal(compatCode, 0);
+    assert.equal(requests[0].pathname, `/api/v1/records/${SAMPLE_UUID_1}`);
+    assert.match(compatIo.stdoutText(), /Record: https:\/\/app\.dealport\.com\/companies\//);
+
+    // pages
+    requests = [];
+    const pagesIo = createIoCapture();
+    const pagesCode = await runCli(
+      ["pages", `${SAMPLE_UUID_1},buckeyeclimate.example`, "--paths", "/,/about", "--force-refresh"],
+      { env, io: pagesIo },
+    );
+    assert.equal(pagesCode, 0);
+    assert.deepEqual(requests[0].body.company_ids, [SAMPLE_UUID_1]);
+    assert.deepEqual(requests[0].body.domains, ["buckeyeclimate.example"]);
+    assert.deepEqual(requests[0].body.paths, ["/", "/about"]);
+    assert.equal(requests[0].body.force_refresh, true);
+    assert.match(pagesIo.stdoutText(), /Pages read: 1 companies/);
+  });
+
+  it("matches CSV files on disk, resolves owners/contacts, and polls async company research", async () => {
+    const env = { DP_API_KEY: "dp_live_abc", DP_API_URL: baseUrl };
+
+    const csvFile = join(tempDir, "targets.csv");
+    writeFileSync(
+      csvFile,
+      "name,domain,city,state\nBuckeye Climate Control,buckeyeclimate.example,Columbus,OH\nUnknown Co,none.example,Dayton,OH\n",
+      "utf8",
+    );
+
+    requests = [];
+    const matchIo = createIoCapture();
+    const matchCode = await runCli(["match", csvFile, "--watch", "--project", "Ohio HVAC"], { env, io: matchIo });
+    assert.equal(matchCode, 0);
+    assert.equal(requests[0].pathname, "/api/v1/companies/match");
+    assert.equal(requests[0].body.watch, true);
+    assert.equal(requests[0].body.project_name, "Ohio HVAC");
+    assert.match(requests[0].body.csv, /buckeyeclimate\.example/);
+    assert.match(matchIo.stdoutText(), /Matched 1\/2 companies/);
+
+    // owner hit & contact with --person / --role
+    requests = [];
+    const ownerIo = createIoCapture();
+    assert.equal(await runCli(["owner", SAMPLE_UUID_1], { env, io: ownerIo }), 0);
+    assert.match(ownerIo.stdoutText(), /Principal: Martin Kowalski \(President\)/);
+
+    const contactIo = createIoCapture();
+    assert.equal(
+      await runCli(["contact", SAMPLE_UUID_1, "--person", "Jane Kowalski", "--role", "CFO", "--json"], {
+        env,
+        io: contactIo,
+      }),
+      0,
+    );
+    const contactJson = JSON.parse(contactIo.stdoutText());
+    assert.equal(contactJson.person.name, "Jane Kowalski");
+    assert.equal(contactJson.person.role, "CFO");
+
+    // research with --poll: 404 on GET -> starts via POST -> polls GET until done
+    requests = [];
+    const resIo = createIoCapture();
+    const resCode = await runCli(["research", SAMPLE_UUID_1, "--poll", "--interval-ms", "50", "--json"], {
+      env,
+      io: resIo,
+    });
+    assert.equal(resCode, 0);
+    const resJson = JSON.parse(resIo.stdoutText());
+    assert.equal(resJson.data.status, "done");
+    assert.equal(resJson.data.fields.owner_name.value, "Martin Kowalski");
+    assert.ok(requests.some((r) => r.method === "POST" && r.pathname === "/api/v1/research"));
+    assert.ok(requests.filter((r) => r.method === "GET" && r.pathname === `/api/v1/research/${RESEARCH_UUID}`).length >= 2);
+  });
+
+  it("enforces --yes safety gate on Avery mutations while allowing free status reads", async () => {
+    const env = { DP_API_KEY: "dp_live_abc", DP_API_URL: baseUrl };
+
+    // Free status requires no --yes
+    requests = [];
+    const statusIo = createIoCapture();
+    assert.equal(await runCli(["avery", "status", "--json"], { env, io: statusIo }), 0);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].method, "GET");
+
+    // reach-out without --yes must fail with code 1 and make ZERO network requests
+    requests = [];
+    const blockedReachIo = createIoCapture();
+    const blockedReachCode = await runCli(["avery", "reach-out", "--company", SAMPLE_UUID_1], {
+      env,
+      io: blockedReachIo,
+    });
+    assert.equal(blockedReachCode, 1);
+    assert.equal(requests.length, 0);
+    assert.match(blockedReachIo.stderrText(), /--yes/);
+
+    // accept-intro without --yes must fail with code 1 and make ZERO network requests
+    requests = [];
+    const blockedAcceptIo = createIoCapture();
+    const blockedAcceptCode = await runCli(["avery", "accept-intro", "--conversation", "conv_123"], {
+      env,
+      io: blockedAcceptIo,
+    });
+    assert.equal(blockedAcceptCode, 1);
+    assert.equal(requests.length, 0);
+    assert.match(blockedAcceptIo.stderrText(), /--yes/);
+
+    // With --yes, both mutations succeed
+    requests = [];
+    const okReachIo = createIoCapture();
+    assert.equal(
+      await runCli(["avery", "reach-out", "--company", SAMPLE_UUID_1, "--intent", "acquisition", "--yes", "--json"], {
+        env,
+        io: okReachIo,
+      }),
+      0,
+    );
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].body.action, "reach_out");
+    assert.equal(requests[0].body.company_id, SAMPLE_UUID_1);
+
+    const okAcceptIo = createIoCapture();
+    assert.equal(
+      await runCli(["avery", "accept-intro", "--conversation", "conv_123", "--yes", "--json"], {
+        env,
+        io: okAcceptIo,
+      }),
+      0,
+    );
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].body.action, "accept_intro");
+    assert.equal(requests[1].body.conversation_id, "conv_123");
+  });
+
+  it("handles HTTP 402 insufficient balance with exit code 2 in CLI and DealportError.isInsufficientBalance in SDK", async () => {
+    const env = { DP_API_KEY: "dp_depleted_key", DP_API_URL: baseUrl };
+    const io = createIoCapture();
+    const code = await runCli(["owner", SAMPLE_UUID_1], { env, io });
+    assert.equal(code, 2);
+    assert.match(io.stderrText(), /insufficient_balance/);
+
+    // Verify real bin/dealport.mjs child process exit code 2 as well
+    const binPath = join(REPO_ROOT, "bin", "dealport.mjs");
+    await assert.rejects(
+      execFileAsync(process.execPath, [binPath, "record", SAMPLE_UUID_1], { env: { ...process.env, ...env } }),
+      (err) => {
+        assert.equal(err.code, 2);
+        return true;
+      },
+    );
+
+    // SDK throws DealportError with status 402 and isInsufficientBalance === true
+    const dp = new Dealport({ apiKey: "dp_depleted_key", baseUrl });
+    await assert.rejects(
+      () => dp.getRecord(SAMPLE_UUID_1),
+      (err) => {
+        assert.ok(err instanceof DealportError);
+        assert.equal(err.status, 402);
+        assert.equal(err.isInsufficientBalance, true);
+        assert.equal(err.code, "insufficient_balance");
+        return true;
+      },
+    );
+  });
+
+  it("exercises remaining CLI & SDK surfaces (annotate, watch, diff, webhooks, blocklist, flags, projects, saveList, mcp)", async () => {
+    const env = { DP_API_KEY: "dp_live_abc", DP_API_URL: baseUrl };
+
+    // webhooks create --url disambiguates listener URL from --api-url
+    requests = [];
+    const hookIo = createIoCapture();
+    assert.equal(
+      await runCli(["webhooks", "create", "--url", "https://hooks.example.com/events", "--api-url", baseUrl], {
+        env,
+        io: hookIo,
+      }),
+      0,
+    );
+    assert.equal(requests[0].pathname, "/api/v1/watch/webhooks");
+    assert.equal(requests[0].body.target_url, "https://hooks.example.com/events");
+
+    // annotate, annotations, watch, diff, blocklist, flags, projects
+    for (const argv of [
+      ["annotate", "--company", SAMPLE_UUID_1, "--score", "90", "--verdict", "priority", "--field", "tier=1"],
+      ["annotations", "--verdict", "priority"],
+      ["watch", SAMPLE_UUID_1, "--project", "Ohio HVAC"],
+      ["diff", "--days", "7"],
+      ["blocklist", "add", "competitor.example", "--reason", "nda"],
+      ["blocklist", "list"],
+      ["flags", "create", "--company", SAMPLE_UUID_1, "--type", "owner_changed_or_retired", "--summary", "New president"],
+      ["flags", "list"],
+      ["projects", "list"],
+      ["projects", "leads", SAMPLE_UUID_2],
+    ]) {
+      const cmdIo = createIoCapture();
+      const exit = await runCli(argv, { env, io: cmdIo });
+      assert.equal(exit, 0, `Expected exit 0 for ${argv.join(" ")}, got stderr: ${cmdIo.stderrText()}`);
+    }
+
+    // mcp commands (no API key needed)
+    const mcpWorkspace = join(tempDir, "mcp-ws");
+    const mcpJsonIo = createIoCapture();
+    assert.equal(await runCli(["mcp", "json"], { env: {}, cwd: mcpWorkspace, io: mcpJsonIo }), 0);
+    const mcpParsed = JSON.parse(mcpJsonIo.stdoutText());
+    assert.equal(mcpParsed.mcpServers.dealport.url, MCP_SERVER_URL);
+
+    const cursorWriteIo = createIoCapture();
+    assert.equal(await runCli(["mcp", "cursor", "--write"], { env: {}, cwd: mcpWorkspace, io: cursorWriteIo }), 0);
+    const writtenCursor = JSON.parse(readFileSync(join(mcpWorkspace, ".cursor", "mcp.json"), "utf8"));
+    assert.equal(writtenCursor.mcpServers.dealport.url, MCP_SERVER_URL);
+
+    // Direct SDK calls across every method
+    const dp = new Dealport({ apiKey: "dp_live_sdk", baseUrl });
+    assert.equal((await dp.health()).ok, true);
+    assert.equal((await dp.balance()).data.available_usd, 4.75);
+    assert.equal((await dp.saveList({ companyIds: [SAMPLE_UUID_1], projectName: "SDK List" })).ok, true);
+    assert.equal((await dp.deleteAnnotations([SAMPLE_UUID_1])).data.deleted_count, 1);
+    assert.equal((await dp.webhooks.update({ webhookId: "wh_1", active: false })).data.webhook.active, false);
+    assert.equal((await dp.webhooks.test("wh_1")).data.tested, "wh_1");
+    assert.equal((await dp.webhooks.delete("wh_1")).data.deleted, true);
+    assert.equal((await dp.blocklist.remove({ domain: "competitor.example" })).data.ok, true);
+    assert.equal((await dp.flags.resolve({ flagId: "fl_1", status: "promoted" })).data.status, "promoted");
+    assert.equal((await dp.avery.setAutoAccept(false)).data.action, "set_auto_accept");
+    assert.equal((await dp.findOwner(SAMPLE_UUID_2)).cost_usd, 0);
+  });
+
+  it("validates package, MCP Registry, Agent Skills, Claude/Cursor plugins, and OpenAPI 3.1 manifests", () => {
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
+    assert.equal(pkg.name, "dealport");
+    assert.equal(pkg.type, "module");
+    assert.equal(pkg.dependencies, undefined);
+    assert.equal(pkg.devDependencies, undefined);
+
+    const serverJson = JSON.parse(readFileSync(join(REPO_ROOT, "server.json"), "utf8"));
+    assert.equal(serverJson.version, pkg.version);
+    assert.equal(serverJson.remotes[0].type, "streamable-http");
+    assert.equal(serverJson.remotes[0].url, MCP_SERVER_URL);
+
+    const skillsSh = JSON.parse(readFileSync(join(REPO_ROOT, "skills.sh.json"), "utf8"));
+    assert.ok(skillsSh.groupings[0].skills.includes("dealport"));
+    const skillMd = readFileSync(join(REPO_ROOT, "skills", "dealport", "SKILL.md"), "utf8");
+    assert.match(skillMd, /^---\nname: dealport\n/);
+
+    const claudePlugin = JSON.parse(readFileSync(join(REPO_ROOT, ".claude-plugin", "plugin.json"), "utf8"));
+    assert.equal(claudePlugin.mcpServers.dealport.url, MCP_SERVER_URL);
+
+    const claudeMarket = JSON.parse(readFileSync(join(REPO_ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
+    assert.equal(claudeMarket.plugins[0].name, "dealport");
+
+    const cursorPlugin = JSON.parse(readFileSync(join(REPO_ROOT, ".cursor-plugin", "plugin.json"), "utf8"));
+    assert.equal(cursorPlugin.name, "dealport");
+    assert.equal(existsSync(join(REPO_ROOT, "mcp.json")), true);
+
+    const openapi = JSON.parse(readFileSync(join(REPO_ROOT, "openapi", "openapi.json"), "utf8"));
+    assert.equal(openapi.openapi, "3.1.0");
+    assert.equal(openapi.servers[0].url, "https://app.dealport.com/api/v1");
+    assert.ok(openapi.paths["/balance"]);
+    assert.ok(openapi.paths["/companies/preview"]);
+    assert.ok(openapi.paths["/records/{id}"]);
+    assert.ok(openapi.paths["/owners"]);
+    assert.ok(openapi.paths["/avery"]);
+  });
+
+  it("enforces Dealport V4 vocabulary invariants across every file in the repository", () => {
+    const walkFiles = (dir) => {
+      const entries = readdirSync(dir, { withFileTypes: true });
+      const files = [];
+      for (const entry of entries) {
+        if (entry.name === ".git" || entry.name === "node_modules") continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...walkFiles(full));
+        else files.push(full);
+      }
+      return files;
+    };
+
+    // Assemble forbidden patterns dynamically so this test file itself contains zero literal retired strings.
+    const caseSensitiveForbidden = [
+      ["Deal", "Port"].join(""),
+    ];
+    const caseInsensitiveForbidden = [
+      ["\\bcred", "its?\\b"].join(""),
+      ["\\busd\\s+wal", "let\\b"].join(""),
+      ["\\binstan", "tly\\b"].join(""),
+      ["\\binbox", "kit\\b"].join(""),
+      ["\\bsc", "out\\b"].join(""),
+      ["\\bpel", "ham\\b"].join(""),
+      ["\\bfounding\\s+part", "ner\\b"].join(""),
+      ["\\byour\\s+(?:personal\\s+)?ai\\s+ag", "ent\\b"].join(""),
+      ["\\bsales\\s+b", "ot\\b"].join(""),
+      ["\\bguaran", "tee(?:d|s)?\\b"].join(""),
+      ["\\$3,", "500"].join(""),
+      ["\\$6,", "000"].join(""),
+      ["\\$10,", "000"].join(""),
+      ["\\brocket", "reach\\b"].join(""),
+      ["\\bapol", "lo\\b"].join(""),
+      ["\\btracer", "fy\\b"].join(""),
+      ["\\bbatch", "data\\b"].join(""),
+      ["\\bmolt", "sets\\b"].join(""),
+      ["\\bbounce", "ban\\b"].join(""),
+      ["\\bcontact", "out\\b"].join(""),
+      ["\\bpeople\\s+data\\s+la", "bs\\b"].join(""),
+      ["\\bquick", "enrich\\b"].join(""),
+      ["\\btry", "kitt\\b"].join(""),
+      ["\\btom", "ba\\b"].join(""),
+      ["\\bfindy", "mail\\b"].join(""),
+      ["\\bdrop", "leads\\b"].join(""),
+      ["\\blima", "data\\b"].join(""),
+      ["\\bdata", "gma\\b"].join(""),
+    ].map((pat) => new RegExp(pat, "i"));
+
+    const compatAliasWord = new RegExp(["\\bdoss", "iers?\\b"].join(""), "i");
+    const allowedCompatFiles = new Set(["src/cli.mjs", "test/dealport.test.mjs"]);
+
+    const allFiles = walkFiles(REPO_ROOT);
+    assert.ok(allFiles.length >= 14, "Expected all repository files to be scanned");
+
+    for (const filePath of allFiles) {
+      const rel = relative(REPO_ROOT, filePath).replaceAll("\\", "/");
+      const content = readFileSync(filePath, "utf8");
+
+      for (const exact of caseSensitiveForbidden) {
+        assert.equal(
+          content.includes(exact),
+          false,
+          `Forbidden casing "${exact}" found in ${rel}`,
+        );
+      }
+
+      for (const regex of caseInsensitiveForbidden) {
+        assert.equal(
+          regex.test(content),
+          false,
+          `Forbidden retired V4 term (${regex}) found in ${rel}`,
+        );
+      }
+
+      if (!allowedCompatFiles.has(rel)) {
+        assert.equal(
+          compatAliasWord.test(content),
+          false,
+          `Retired noun (${compatAliasWord}) must not appear in public docs/types/skills (${rel})`,
+        );
+      }
+    }
+  });
+});
