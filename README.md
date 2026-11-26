@@ -34,7 +34,7 @@ npx dealport record <company_id> --evidence
 # 5. Save a 0-100 score & rationale into a Dealport Project ($0.00)
 npx dealport annotate --company <company_id> --project "Ohio HVAC" --score 92 --verdict priority --rationale "30yr commercial contractor"
 
-# 6. Resolve the verified human owner's direct phone & email ($0.25 hit / $0.00 miss)
+# 6. Resolve the verified human owner's direct phone & email ($0.09 hit / $0.00 miss)
 npx dealport owner <company_id>
 ```
 
@@ -85,7 +85,7 @@ npx dealport mcp codex
 ### Agent Skills (`skills.sh`)
 Install the 5-step Dealport sourcing & origination workflow skill into Claude Code, Cursor, Codex, or Windsurf:
 ```bash
-npx skills add withdealport/dealport -s dealport
+npx skills add rkmasiello/dealport -s dealport
 ```
 
 ---
@@ -130,7 +130,7 @@ await dp.annotateCompanies({
   ],
 });
 
-// 4. Resolve verified human owner phone & email ($0.25 hit / $0.00 miss)
+// 4. Resolve verified human owner phone & email ($0.09 hit / $0.00 miss)
 try {
   const owner = await dp.findOwner(record.id);
   console.log(owner.person?.name, owner.phone, owner.email);
@@ -170,8 +170,8 @@ Runnable end-to-end scripts live in [`examples/`](./examples):
 | `dealport record <id> [--evidence]` | Open a cited company (`UUID`) or building (`BBL`) Record and optional filing citations | `$0.01` |
 | `dealport pages <id_or_domain...>` | Read clean company website Markdown (`--paths /,/about`) | `$0.00` cached / `$0.01` live |
 | `dealport match <file.csv>` | Match up to 250 CSV rows by domain and fuzzy name (`--project`, `--watch`) | `$0.00` (`$0.05`/mo watch) |
-| `dealport owner <company_id>` | Resolve verified human principal + direct phone & email (`--person`) | `$0.25` hit / `$0.00` miss |
-| `dealport contact <company_id>` | Resolve direct contact phone & email (`--person`, `--role`) | `$0.25` hit / `$0.00` miss |
+| `dealport owner <company_id>` | Resolve verified human principal + direct phone & email (`--person`) | `$0.09` hit / `$0.00` miss |
+| `dealport contact <company_id>` | Resolve direct contact phone & email (`--person`, `--role`) | `$0.09` hit / `$0.00` miss |
 | `dealport research <id> [--poll]` | Start or read deep cited company research (`--poll` waits until complete) | `$0.50` (`$0.00` poll) |
 | `dealport annotate --company <id>` | Save 0-100 `--score`, `--verdict`, `--rationale`, and `--field k=v` into a Project | `$0.00` |
 | `dealport annotations` | Query saved scores and rationales (`--verdict`, `--min-score`) | `$0.00` |
@@ -200,8 +200,8 @@ No subscription. New accounts start with a **$5.00 free balance**. Repeat reads 
 | Unverified / not-found owner lookup | **$0.00** |
 | Opening a company or building `Record` (`search`, `buildings`, `record`) | **$0.01** |
 | Website Markdown fetch (`pages`) | **$0.00** cached / **$0.01** live |
-| Monthly company watch in a `Project` or Playbook check | **$0.05** |
-| Verified human owner / contact phone & email hit (`owner`, `contact`) | **$0.25** |
+| Monthly company watch in a `Project`, Playbook check, or NYC building owner lookup | **$0.05** |
+| Verified human company owner / contact phone & email hit (`owner`, `contact`) | **$0.09** |
 | Deep cited company research (`research`) | **$0.50** |
 | Outreach by Avery (`avery reach-out --yes`) | **$0.02** / email |
 | Accepted double-opt-in Warm Yes introduction (`avery accept-intro --yes`) | **$25.00** |

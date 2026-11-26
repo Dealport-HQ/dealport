@@ -1,6 +1,6 @@
 {
   "name": "dealport",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Official Dealport CLI, TypeScript/JS SDK, MCP installer, and AI agent skills: the SMB knowledge layer for agents and humans.",
   "type": "module",
   "bin": {
@@ -49,5 +49,9 @@
   ],
   "author": "Dealport (https://dealport.com)",
   "homepage": "https://dealport.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rkmasiello/dealport.git"
+  },
   "license": "MIT"
 }

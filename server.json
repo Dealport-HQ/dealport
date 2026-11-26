@@ -3,8 +3,22 @@
   "name": "com.dealport/dealport",
   "title": "Dealport",
   "description": "28M+ US private companies, commercial buildings, cited filings, owner contacts & Avery intros.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "websiteUrl": "https://dealport.com",
+  "icons": [
+    {
+      "src": "https://app.dealport.com/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/rkmasiello/dealport",
+    "source": "github",
+    "id": "1473729492"
+  },
   "remotes": [
     {
       "type": "streamable-http",

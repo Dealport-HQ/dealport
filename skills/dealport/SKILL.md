@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.0
+version: 0.1.1
 ---
 
 # Dealport: The SMB Knowledge Layer for Agents and Humans
@@ -70,7 +70,7 @@ npx dealport annotate \
 - `verdict`: `priority` | `qualified` | `watch` | `pass`
 - Cost: `$0.00` *(MCP equivalent: `annotate_companies`)*
 
-### Step 4: Check `blocklist` & Resolve Human Principals (`owner`, `$0.25` hit / `$0.00` miss)
+### Step 4: Check `blocklist` & Resolve Human Principals (`owner`, `$0.09` hit / `$0.00` miss)
 Before unlocking contacts or outreach, check workspace exclusions (NDAs, portfolio companies, CRM accounts, passed deals) and resolve the verified human founder/owner (corporate registered agents and generic `info@`/`sales@` role inboxes are filtered out):
 ```bash
 npx dealport blocklist list --json
@@ -99,8 +99,8 @@ New accounts start with a **$5.00 free balance** and no subscription. HTTP `402`
 | Repeat reads within 30 days in the same workspace | `search`, `buildings`, `record`, `owner`, `research` | `$0.00` |
 | Search row or full cited `Record` (company or building) | `search`, `buildings`, `record` | `$0.01` |
 | Website Markdown reader (`pages`) | `pages` | `$0.00` cached / `$0.01` live |
-| Monthly company monitoring in a `Project` or Playbook check | `watch` | `$0.05` |
-| Verified human owner / contact phone & email hit (`$0.00` on miss) | `owner`, `contact` | `$0.25` |
+| Monthly company monitoring in a `Project`, Playbook check, or NYC building owner lookup | `watch` | `$0.05` |
+| Verified human company owner / contact phone & email hit (`$0.00` on miss) | `owner`, `contact` | `$0.09` |
 | Deep cited company investigation (`$0.00` polling) | `research` | `$0.50` |
 | Outreach by Avery | `avery reach-out --yes` | `$0.02` / email |
 | Accepted double-opt-in Warm Yes owner introduction | `avery accept-intro --yes` | `$25.00` |

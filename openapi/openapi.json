@@ -3,7 +3,7 @@
   "info": {
     "title": "Dealport API (V4)",
     "version": "4.0.0",
-    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a Playbook check or monthly Project watch is $0.05; a verified human owner hit is $0.25; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email sent; an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
+    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a Playbook check or monthly Project watch is $0.05; a verified human owner hit is $0.09; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email sent; an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
   },
   "servers": [
     {
@@ -1468,9 +1468,9 @@
           "Records & Owners"
         ],
         "operationId": "findOwner",
-        "summary": "Resolve verified human company owner and direct contact ($0.25/hit; $0.00 miss or 30d repeat)",
-        "description": "Resolves the human principal behind a private company (filtering out corporate registered agents, law firms, and accounting firms) and verifies direct mobile phone and email. Charges $0.25 strictly when a verified non-suppressed phone or email is returned; $0.00 on miss or 30-day workspace repeat.",
-        "x-price-usd": 0.25,
+        "summary": "Resolve verified human company owner, direct contacts, and profile ($0.09/hit; $0.00 miss or 30d repeat)",
+        "description": "Resolves the human principal behind a private company (filtering out corporate registered agents, law firms, and accounting firms), verifies direct mobile and direct phones and work or personal emails, and returns their professional profile (LinkedIn URL, headline, summary, location, career roles, education, skills, and certifications). Charges $0.09 strictly when a verified non-suppressed phone or email is returned; $0.00 on miss or 30-day workspace repeat.",
+        "x-price-usd": 0.09,
         "x-dealport-scope": "owners",
         "requestBody": {
           "required": true,
@@ -1484,7 +1484,7 @@
         },
         "responses": {
           "200": {
-            "description": "Resolved human owner and verified phone/email.",
+            "description": "Resolved human owner, verified phones and emails, and professional profile.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1520,9 +1520,9 @@
           "Records & Owners"
         ],
         "operationId": "findContact",
-        "summary": "Find verified company owner phone and email ($0.25/hit; $0.00 miss or 30d repeat)",
-        "description": "Finds verified direct phone and email for a company owner or named principal. Charges $0.25 per verified contact hit; $0.00 when not found or on 30-day workspace repeat.",
-        "x-price-usd": 0.25,
+        "summary": "Find verified company owner phones, emails, and profile ($0.09/hit; $0.00 miss or 30d repeat)",
+        "description": "Finds verified direct phones, work and personal emails, and professional profile details for a company owner or named principal. Charges $0.09 per verified contact hit; $0.00 when not found or on 30-day workspace repeat.",
+        "x-price-usd": 0.09,
         "x-dealport-scope": "owners",
         "requestBody": {
           "required": true,
@@ -4955,6 +4955,32 @@
               },
               "rates_usd": {
                 "type": "object",
+                "properties": {
+                  "record": {
+                    "type": "number",
+                    "example": 0.01
+                  },
+                  "contact": {
+                    "type": "number",
+                    "example": 0.09
+                  },
+                  "research": {
+                    "type": "number",
+                    "example": 0.5
+                  },
+                  "watch_monthly": {
+                    "type": "number",
+                    "example": 0.05
+                  },
+                  "avery_email": {
+                    "type": "number",
+                    "example": 0.02
+                  },
+                  "avery_warm_yes": {
+                    "type": "number",
+                    "example": 25
+                  }
+                },
                 "additionalProperties": true
               },
               "action_rates_usd": {
@@ -4970,7 +4996,7 @@
                   },
                   "owner_hit": {
                     "type": "number",
-                    "example": 0.25
+                    "example": 0.09
                   },
                   "owner_miss": {
                     "type": "number",
@@ -5838,6 +5864,55 @@
                   "string",
                   "null"
                 ]
+              },
+              "headline": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "linkedin_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "photo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "City and state/country only (street addresses stripped)."
+              },
+              "seniority": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "department": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "decision_role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -5852,6 +5927,266 @@
               "string",
               "null"
             ]
+          },
+          "phones": {
+            "type": "array",
+            "description": "All verified direct and mobile phone numbers for the person (switchboards and suppressed numbers excluded).",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "kind"
+              ],
+              "properties": {
+                "number": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "mobile",
+                    "direct",
+                    "landline"
+                  ]
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "dnc": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "emails": {
+            "type": "array",
+            "description": "All work and personal email addresses for the person (shared role mailboxes and suppressed addresses excluded).",
+            "items": {
+              "type": "object",
+              "required": [
+                "address",
+                "kind"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "work",
+                    "personal"
+                  ]
+                },
+                "verified": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "checked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Rich professional profile including LinkedIn URL, headline, summary, career roles, education, skills, and certifications.",
+            "properties": {
+              "headline": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "linkedin_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "photo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seniority": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "department": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "decision_role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "company": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "domain": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "industry": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "company": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "domain": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "start": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "end": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "current": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "education": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "school"
+                  ],
+                  "properties": {
+                    "school": {
+                      "type": "string"
+                    },
+                    "degree": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "field": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "start": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "end": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "skills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "certifications": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "languages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "organizations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "sources": {
             "type": "array",

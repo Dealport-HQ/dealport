@@ -15,7 +15,7 @@ import {
   writeStoredCredentials,
 } from "./index.mjs";
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 function appendFlag(flags, key, value) {
   const existing = flags[key];
@@ -120,8 +120,8 @@ Discovery, Records & Matching:
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
 Owners, Research, Projects & Avery:
-  owner <company_id> [--person "Name"]     Resolve verified human owner + phone/email ($0.25 hit / $0.00 miss)
-  contact <company_id> [--person] [--role] Resolve direct contact phone/email ($0.25 hit / $0.00 miss)
+  owner <company_id> [--person "Name"]     Resolve verified human owner + phone/email ($0.09 hit / $0.00 miss)
+  contact <company_id> [--person] [--role] Resolve direct contact phone/email ($0.09 hit / $0.00 miss)
   research <company_id_or_id> [--poll]     Run deep cited company research ($0.50; $0.00 poll/30d repeat)
   annotate --company <uuid> [--score N]    Save 0-100 score, verdict & rationale to a Project ($0.00)
   annotations [--verdict priority]         Query saved scores & rationales ($0.00)
