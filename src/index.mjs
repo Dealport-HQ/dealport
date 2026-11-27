@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const VERSION = "0.1.5";
+export const VERSION = "0.1.6";
 export const DEFAULT_BASE_URL = "https://app.dealport.com";
 export const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -43,12 +43,22 @@ export function readStoredCredentials(options = {}) {
   if (!existsSync(filePath)) return null;
   try {
     const parsed = JSON.parse(readFileSync(filePath, "utf8"));
-    if (!parsed || typeof parsed !== "object" || typeof parsed.apiKey !== "string" || !parsed.apiKey.trim()) {
+    const rawKey = typeof parsed.apiKey === "string" && parsed.apiKey.trim()
+      ? parsed.apiKey.trim()
+      : typeof parsed.api_key === "string" && parsed.api_key.trim()
+        ? parsed.api_key.trim()
+        : "";
+    if (!parsed || typeof parsed !== "object" || !rawKey) {
       return null;
     }
+    const rawBaseUrl = typeof parsed.baseUrl === "string" && parsed.baseUrl.trim()
+      ? parsed.baseUrl.trim()
+      : typeof parsed.api_url === "string" && parsed.api_url.trim()
+        ? parsed.api_url.trim()
+        : "";
     return {
-      apiKey: parsed.apiKey.trim(),
-      ...(typeof parsed.baseUrl === "string" && parsed.baseUrl.trim() ? { baseUrl: parsed.baseUrl.trim() } : {}),
+      apiKey: rawKey,
+      ...(rawBaseUrl ? { baseUrl: rawBaseUrl } : {}),
       ...(typeof parsed.savedAt === "string" ? { savedAt: parsed.savedAt } : {}),
     };
   } catch {
@@ -63,11 +73,13 @@ export function writeStoredCredentials(credentials, options = {}) {
   const filePath = getCredentialsPath(options);
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const cleanBase = typeof credentials.baseUrl === "string" && credentials.baseUrl.trim()
+    ? credentials.baseUrl.trim().replace(/\/+$/, "")
+    : "";
   const record = {
     apiKey: credentials.apiKey.trim(),
-    ...(typeof credentials.baseUrl === "string" && credentials.baseUrl.trim()
-      ? { baseUrl: credentials.baseUrl.trim().replace(/\/+$/, "") }
-      : {}),
+    api_key: credentials.apiKey.trim(),
+    ...(cleanBase ? { baseUrl: cleanBase, api_url: cleanBase } : {}),
     savedAt: new Date().toISOString(),
   };
   writeFileSync(filePath, `${JSON.stringify(record, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });

@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import {
@@ -107,6 +108,8 @@ Usage:
 
 Authentication & Setup:
   login [--key dp_live_...]                Verify API key and save to ~/.config/dealport/credentials.json
+  connect [--all] [--api-key-stdin]        Configure hosted MCP & Dealport skill for Claude Code, Codex & Cursor ($0.00)
+  doctor [--proof]                         Verify saved API key & run one free company-preview proof call ($0.00)
   logout                                   Remove saved credentials
   mcp [serve | claude | cursor | codex | json] Run stdio MCP bridge or write remote MCP config
   balance                                  Read available USD balance, spend caps & action rates ($0.00)
@@ -560,14 +563,154 @@ export async function runCli(argv, options = {}) {
 
   const stored = readStoredCredentials({ configDir, env });
   const baseUrl = (
-    typeof flags["api-url"] === "string"
-      ? flags["api-url"]
-      : !isWebhookCreateWithUrlFlag && typeof flags.url === "string"
-        ? flags.url
-        : env.DP_API_URL ?? stored?.baseUrl ?? DEFAULT_BASE_URL
+    typeof flags["base-url"] === "string"
+      ? flags["base-url"]
+      : typeof flags["api-url"] === "string"
+        ? flags["api-url"]
+        : !isWebhookCreateWithUrlFlag && typeof flags.url === "string"
+          ? flags.url
+          : env.DP_API_URL ?? stored?.baseUrl ?? DEFAULT_BASE_URL
   )
     .trim()
     .replace(/\/+$/, "");
+
+  if (cmd === "connect") {
+    let pipedKey = "";
+    if (flags["api-key-stdin"]) {
+      const inStream = options.stdin ?? process.stdin;
+      if (inStream && !inStream.isTTY) {
+        const chunks = [];
+        for await (const chunk of inStream) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        }
+        pipedKey = Buffer.concat(chunks).toString("utf8").trim();
+      }
+    }
+    const connectKey = (
+      pipedKey ||
+      (typeof flags.key === "string" ? flags.key : "") ||
+      env.DP_API_KEY ||
+      stored?.apiKey ||
+      ""
+    ).trim();
+    if (!connectKey) {
+      io.stderr("Missing API key: pipe key with --api-key-stdin, pass --key dp_live_..., or run `npx dealport login`.");
+      return 1;
+    }
+    const home = (env.HOME || env.USERPROFILE || homedir() || "").trim();
+    const savedCredPath = writeStoredCredentials(
+      { apiKey: connectKey, ...(baseUrl !== DEFAULT_BASE_URL ? { baseUrl } : {}) },
+      { configDir, env },
+    );
+    const f = options.fetch ?? globalThis.fetch;
+    let skillMd = "---\nname: dealport\ndescription: Use Dealport for cited US SMB records, verified human owner contacts, 50-state US property parcels, LLC unmasking, warm intro paths, and Avery outreach.\n---\n\n# Dealport Skill\n";
+    try {
+      const sRes = await f(`${baseUrl}/.well-known/skills/dealport/SKILL.md`);
+      if (sRes.ok) {
+        const txt = await sRes.text();
+        if (txt.trim()) skillMd = txt;
+      }
+    } catch {}
+    const writePriv = (fp, content, mode = 0o600) => {
+      mkdirSync(dirname(fp), { recursive: true, mode: 0o700 });
+      writeFileSync(fp, content, { encoding: "utf8", mode });
+      try { chmodSync(fp, mode); } catch {}
+    };
+    const force = Boolean(flags.force);
+    const reqAgent = typeof flags.agent === "string" ? flags.agent.trim().toLowerCase() : "";
+    const mcpUrl = `${baseUrl}/api/mcp`;
+    const connected = ["cli"];
+    const conflicts = [];
+    const saveSkill = (sp) => {
+      if (existsSync(sp) && !force) {
+        try { if (!/dealport/i.test(readFileSync(sp, "utf8"))) return false; } catch { return false; }
+      }
+      writePriv(sp, skillMd.endsWith("\n") ? skillMd : `${skillMd}\n`, 0o600);
+      return true;
+    };
+    if (home && saveSkill(join(home, ".agents", "skills", "dealport", "SKILL.md"))) connected.push("skill");
+    const upsertJson = (fp, withType) => {
+      let root = {};
+      if (existsSync(fp)) {
+        try {
+          const p = JSON.parse(readFileSync(fp, "utf8"));
+          if (!p || typeof p !== "object" || Array.isArray(p)) return "root is not a JSON object";
+          root = { ...p };
+        } catch { return "invalid JSON"; }
+      }
+      if (root.mcpServers !== undefined && (!root.mcpServers || typeof root.mcpServers !== "object" || Array.isArray(root.mcpServers))) return "mcpServers is not an object";
+      const servers = root.mcpServers ? { ...root.mcpServers } : {};
+      const ex = servers.dealport;
+      if (ex && typeof ex === "object" && !Array.isArray(ex) && !force) {
+        const exUrl = typeof ex.url === "string" ? ex.url.trim().replace(/\/+$/, "") : "";
+        if (exUrl && exUrl !== mcpUrl) return `existing dealport URL ${exUrl} preserved`;
+        if (!exUrl && typeof ex.command === "string" && ex.command.trim()) return "existing stdio dealport command preserved";
+      }
+      servers.dealport = { ...(withType ? { type: "http" } : {}), url: mcpUrl, headers: { Authorization: `Bearer ${connectKey}` } };
+      root.mcpServers = servers;
+      writePriv(fp, `${JSON.stringify(root, null, 2)}\n`, 0o600);
+      return null;
+    };
+    if (home && (!reqAgent || reqAgent === "claude-code") && (reqAgent === "claude-code" || existsSync(join(home, ".claude.json")) || existsSync(join(home, ".claude")))) {
+      saveSkill(join(home, ".claude", "skills", "dealport", "SKILL.md"));
+      const err = upsertJson(join(home, ".claude.json"), true);
+      if (!err) connected.push("claude-code"); else conflicts.push(`${join(home, ".claude.json")}: ${err}`);
+    }
+    if (home && (!reqAgent || reqAgent === "codex") && (reqAgent === "codex" || existsSync(join(home, ".codex")))) {
+      const fp = join(home, ".codex", "config.toml");
+      const raw = existsSync(fp) ? readFileSync(fp, "utf8") : "";
+      const block = `[mcp_servers.dealport]\nurl = ${JSON.stringify(mcpUrl)}\nhttp_headers = { Authorization = ${JSON.stringify(`Bearer ${connectKey}`)} }`;
+      const lines = raw.split(/\r?\n/);
+      const isDpHdr = (l) => /^\s*\[mcp_servers\.dealport(?:\.[^\]]+)?\]\s*$/.test(l);
+      const isAnyHdr = (l) => /^\s*\[[^\]]+\]\s*$/.test(l);
+      const idx = lines.findIndex((l) => isDpHdr(l));
+      if (idx === -1) {
+        const pre = raw.trimEnd();
+        writePriv(fp, `${pre ? `${pre}\n\n${block}` : block}\n`, 0o600);
+        connected.push("codex");
+      } else {
+        const dpLines = [];
+        const afterLines = [];
+        let inDp = false;
+        for (let i = idx; i < lines.length; i += 1) {
+          if (isAnyHdr(lines[i])) inDp = isDpHdr(lines[i]);
+          if (inDp) dpLines.push(lines[i]);
+          else afterLines.push(lines[i]);
+        }
+        const sec = dpLines.join("\n");
+        const m = /^\s*url\s*=\s*["']([^"']+)["']/m.exec(sec);
+        const exUrl = m && m[1] ? m[1].trim().replace(/\/+$/, "") : "";
+        if (exUrl && exUrl !== mcpUrl && !force) {
+          conflicts.push(`${fp}: existing dealport URL ${exUrl} preserved`);
+        } else if (!exUrl && /^\s*command\s*=/m.test(sec) && !force) {
+          conflicts.push(`${fp}: existing stdio dealport command preserved`);
+        } else {
+          const next = [...lines.slice(0, idx), ...block.split("\n"), ...(afterLines.length ? ["", ...afterLines] : [])];
+          writePriv(fp, `${next.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`, 0o600);
+          connected.push("codex");
+        }
+      }
+    }
+    if (home && (!reqAgent || reqAgent === "cursor") && (reqAgent === "cursor" || existsSync(join(home, ".cursor")))) {
+      const err = upsertJson(join(home, ".cursor", "mcp.json"), false);
+      if (!err) connected.push("cursor"); else conflicts.push(`${join(home, ".cursor", "mcp.json")}: ${err}`);
+    }
+    const attemptId = typeof flags["attempt-id"] === "string" ? flags["attempt-id"].trim() : "";
+    const tokenId = typeof flags["token-id"] === "string" ? flags["token-id"].trim() : "";
+    if (attemptId || tokenId) {
+      await f(`${baseUrl}/api/v1/onboarding/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(tokenId ? {} : { Authorization: `Bearer ${connectKey}` }) },
+        body: JSON.stringify({ ...(attemptId ? { attempt_id: attemptId } : {}), ...(tokenId ? { token_id: tokenId } : {}), stage: "configured", agents_connected: connected }),
+      }).catch(() => null);
+    }
+    if (asJson) {
+      io.stdout(JSON.stringify({ ok: true, mcp_url: mcpUrl, credentials_path: savedCredPath, agents_connected: connected, conflicts }, null, 2));
+    } else {
+      io.stdout([`Connected Dealport hosted MCP (${mcpUrl})`, `Credentials saved: ${savedCredPath} (0600)`, `Configured targets: ${connected.join(", ")}`, ...conflicts.map((c) => `Conflict preserved: ${c}`)].join("\n"));
+    }
+    return 0;
+  }
 
   if (cmd === "login") {
     const candidateKey = (
@@ -650,6 +793,63 @@ export async function runCli(argv, options = {}) {
   });
 
   try {
+    if (cmd === "doctor") {
+      const bal = await client.balance();
+      const d = bal?.data ?? {};
+      const avail = Number(d.available_usd ?? 0);
+      const attemptId = typeof flags["attempt-id"] === "string" ? flags["attempt-id"].trim() : "";
+      const tokenId = typeof flags["token-id"] === "string" ? flags["token-id"].trim() : "";
+      const f = options.fetch ?? globalThis.fetch;
+      if (!flags.proof) {
+        if (attemptId || tokenId) {
+          await f(`${baseUrl}/api/v1/onboarding/report`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ ...(attemptId ? { attempt_id: attemptId } : {}), ...(tokenId ? { token_id: tokenId } : {}), stage: "key_verified" }),
+          }).catch(() => null);
+        }
+        if (asJson) {
+          io.stdout(JSON.stringify({ ok: true, authentication: "pass", available_usd: avail, billing_url: d.billing_url ?? `${baseUrl}/settings/billing` }, null, 2));
+        } else {
+          io.stdout(`Dealport doctor: pass\n  Authentication: pass ($${avail.toFixed(2)} available)\n  Billing: ${String(d.billing_url ?? `${baseUrl}/settings/billing`)}`);
+        }
+        return 0;
+      }
+      const proof = await client.previewCompanies({ state: "OH", naics: ["238220"], min_employees: 15, independent: true });
+      const samples = Array.isArray(proof.sample) ? proof.sample : Array.isArray(proof.samples) ? proof.samples : [];
+      const first = samples[0] ?? null;
+      const sampleName = first && typeof first.name === "string" && first.name.trim() ? first.name.trim() : null;
+      const sampleLoc = first ? [first.city, first.state].filter((x) => typeof x === "string" && x.trim()).join(", ") || null : null;
+      const boardUrl = typeof proof.board_url === "string" && proof.board_url.trim() ? proof.board_url.trim() : `${baseUrl}/companies/find?state=OH&naics=238220`;
+      const summary = {
+        matching_count: Number(proof.matching_count ?? 0),
+        matching_count_more: Boolean(proof.matching_count_more),
+        sample_name: sampleName,
+        sample_location: sampleLoc,
+        board_url: boardUrl,
+      };
+      if (attemptId || tokenId) {
+        await f(`${baseUrl}/api/v1/onboarding/report`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(attemptId ? { attempt_id: attemptId } : {}), ...(tokenId ? { token_id: tokenId } : {}), stage: "proof_passed", first_call_summary: summary }),
+        }).catch(() => null);
+      }
+      if (asJson) {
+        io.stdout(JSON.stringify({ ok: true, authentication: "pass", available_usd: avail, proof: summary }, null, 2));
+      } else {
+        io.stdout([
+          "Dealport doctor: pass",
+          `  Authentication: pass ($${avail.toFixed(2)} available)`,
+          `  Proof call (preview_companies, $0.00): ${summary.matching_count.toLocaleString("en-US")}${summary.matching_count_more ? "+" : ""} matching companies in OH (NAICS 238220, 15+ employees)`,
+          ...(sampleName ? [`  First result: ${sampleName}${sampleLoc ? ` (${sampleLoc})` : ""}`] : []),
+          `  Source board: ${boardUrl}`,
+          `  Billing: ${String(d.billing_url ?? `${baseUrl}/settings/billing`)}`,
+        ].join("\n"));
+      }
+      return 0;
+    }
+
     if (cmd === "balance") {
       const res = await client.balance();
       if (asJson) {

@@ -1,4 +1,4 @@
-export declare const VERSION = "0.1.5";
+export declare const VERSION = "0.1.6";
 export declare const DEFAULT_BASE_URL = "https://app.dealport.com";
 export declare const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export declare const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";

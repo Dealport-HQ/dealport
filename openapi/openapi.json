@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Dealport API (V4)",
-    "version": "0.1.5",
-    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a Playbook check or monthly Project watch is $0.05; a verified human owner hit is $0.09; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email Avery sends (up to 150 owners/month self-serve); an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
+    "version": "0.1.6",
+    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, 50-state US parcel records, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a warm network path check is $0.02 ($0.00 when none is found); a 50-state US parcel lookup is $0.03; a Playbook check or monthly Project watch is $0.05; a verified human company or LLC owner hit is $0.09 ($0.00 on miss); a social follower lead scan is $0.15 per 100 sampled followers; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email sent; an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
   },
   "servers": [
     {
@@ -1462,14 +1462,63 @@
         }
       }
     },
+    "/properties/lookup": {
+      "post": {
+        "tags": [
+          "Companies & Buildings"
+        ],
+        "operationId": "lookupUsProperty",
+        "summary": "Look up a 50-state US property parcel and deed owner ($0.03/parcel; $0.00 miss or 30d repeat)",
+        "description": "Looks up any US property parcel across all 50 states by street address or 10-digit NYC BBL, returning the deed owner of record, tax mailing address, APN, lot and building attributes, zoning, valuation, sale history, optional permits, and cited county records. Charges $0.03 on hit; $0.00 on miss or 30-day workspace repeat.",
+        "x-price-usd": 0.03,
+        "x-dealport-scope": "read",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParcelLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "US parcel record and deed owner details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParcelLookupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/owners": {
       "post": {
         "tags": [
           "Records & Owners"
         ],
         "operationId": "findOwner",
-        "summary": "Resolve verified human company owner, direct contacts, and profile ($0.09/hit; $0.00 miss or 30d repeat)",
-        "description": "Resolves the human principal behind a private company (filtering out corporate registered agents, law firms, and accounting firms), verifies direct mobile and direct phones and work or personal emails, and returns their professional profile (LinkedIn URL, headline, summary, location, career roles, education, skills, and certifications). Charges $0.09 strictly when a verified non-suppressed phone or email is returned; $0.00 on miss or 30-day workspace repeat.",
+        "summary": "Resolve verified human company or LLC owner, direct contacts, and profile ($0.09/hit; $0.00 miss or 30d repeat)",
+        "description": "Resolves the human principal behind a private company (`company_id`), US LLC (`llc_name`), or US property address (`property_address`), filtering out corporate registered agents, law firms, and accounting firms, and verifies direct mobile and direct phones, work or personal emails, and professional profile details. Charges $0.09 strictly when a verified non-suppressed phone or email is returned; $0.00 on miss or 30-day workspace repeat.",
         "x-price-usd": 0.09,
         "x-dealport-scope": "owners",
         "requestBody": {
@@ -1507,6 +1556,198 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/owners/resolve": {
+      "post": {
+        "tags": [
+          "Records & Owners"
+        ],
+        "operationId": "resolveLlcOwner",
+        "summary": "Unmask a US LLC, holding entity, or property address to its human principal and direct contact ($0.09/hit; $0.00 miss)",
+        "description": "Pierces Registered Agents, parent LLCs, and tax mailing addresses across public state business registers, deeds, permits, and company records to unmask the human Managing Member or Principal and verify their direct phone and email. Charges $0.09 strictly when a verified phone or email is returned; $0.00 on miss, identity-only hit, or 30-day workspace repeat.",
+        "x-price-usd": 0.09,
+        "x-dealport-scope": "owners",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlcResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Unmasked human principal, entity chain, direct contacts, and cited public sources.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlcResolveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/connections": {
+      "get": {
+        "tags": [
+          "Records & Owners"
+        ],
+        "operationId": "getConnections",
+        "summary": "Read saved workspace social handles and recent warm connection checks ($0.00)",
+        "description": "Returns the workspace's saved X, LinkedIn, Instagram, and TikTok handles alongside recent warm network checks ($0.00).",
+        "x-price-usd": 0,
+        "x-dealport-scope": "read",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum recent warm connection checks to return (1..100, default 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace social handles and recent warm connection checks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Records & Owners"
+        ],
+        "operationId": "checkOrSaveConnections",
+        "summary": "Check warm social/career network paths to a lead ($0.02/hit; $0.00 none) or save workspace social handles ($0.00)",
+        "description": "Checks direct follows, mutual social connections, and shared past employers or schools between your team and a target lead ($0.02 when a warm path is found; $0.00 when none is found or on 30-day repeat), or saves workspace social handles for $0.00 when `action` is `save_profile`.",
+        "x-price-usd": 0.02,
+        "x-dealport-scope": "owners",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarmConnectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Warm connection paths and opener, or saved social profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarmConnectionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/followers/scan": {
+      "post": {
+        "tags": [
+          "Companies & Buildings"
+        ],
+        "operationId": "scanSocialFollowers",
+        "summary": "Scan 10 to 500 social followers against your buy-box to surface qualified leads ($0.15 per 100 sampled)",
+        "description": "Samples 10 to 500 followers on X, Instagram, or TikTok, classifies owners, investors, and operators against your ideal customer filter, and links matched businesses to Dealport company records. Charges $0.15 per 100 sampled followers ($0.00 when zero followers are sampled).",
+        "x-price-usd": 0.15,
+        "x-dealport-scope": "read",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowerScanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sampled audience breakdown and matched leads.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowerScanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -4757,156 +4998,15 @@
         }
       }
     },
-    "/properties/lookup": {
+    "/onboarding/report": {
       "post": {
         "tags": [
-          "Companies & Buildings"
+          "Account & Keys"
         ],
-        "operationId": "lookupProperty",
-        "summary": "50-state US parcel and deed owner lookup ($0.03 per parcel; $0.00 on miss or 30-day repeat)",
-        "x-price-usd": 0.03,
-        "x-dealport-scope": "read",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "address": {
-                    "type": "string"
-                  },
-                  "city": {
-                    "type": "string"
-                  },
-                  "state": {
-                    "type": "string"
-                  },
-                  "zip": {
-                    "type": "string"
-                  },
-                  "apn": {
-                    "type": "string"
-                  },
-                  "bbl": {
-                    "type": "string"
-                  },
-                  "include_permits": {
-                    "type": "boolean"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Resolved US parcel and deed owner record."
-          }
-        }
-      }
-    },
-    "/owners/resolve": {
-      "post": {
-        "tags": [
-          "Owners & Research"
-        ],
-        "operationId": "resolveLlcOwner",
-        "summary": "Unmask US LLC, holding entity, or property address to verified human owner phone & email ($0.09 hit / $0.00 miss)",
-        "x-price-usd": 0.09,
-        "x-dealport-scope": "owners",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "llc_name": {
-                    "type": "string"
-                  },
-                  "state": {
-                    "type": "string"
-                  },
-                  "city": {
-                    "type": "string"
-                  },
-                  "mailing_address": {
-                    "type": "string"
-                  },
-                  "care_of": {
-                    "type": "string"
-                  },
-                  "property_address": {
-                    "type": "string"
-                  },
-                  "company_id": {
-                    "type": "string"
-                  },
-                  "person": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Unmasked human principal and verified direct contacts."
-          }
-        }
-      }
-    },
-    "/connections": {
-      "get": {
-        "tags": [
-          "Owners & Research"
-        ],
-        "operationId": "getConnections",
-        "summary": "Read saved workspace social handles and recent warm connection paths ($0.00)",
+        "operationId": "reportAgentOnboarding",
+        "summary": "Record CLI agent setup and live proof checkpoints ($0.00)",
+        "description": "Records local agent MCP setup (`configured`), API key verification (`key_verified`), and first free market-preview proof (`proof_passed`) for a one-prompt agent onboarding attempt. Costs $0.00.",
         "x-price-usd": 0,
-        "x-dealport-scope": "read",
-        "responses": {
-          "200": {
-            "description": "Workspace social handles and recent warm connection checks."
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Owners & Research"
-        ],
-        "operationId": "findConnection",
-        "summary": "Check warm social/career paths to a target person ($0.02 on hit; $0.00 on none) or save social profile ($0.00)",
-        "x-price-usd": 0.02,
-        "x-dealport-scope": "owners",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Warm connection path strength and intro opener."
-          }
-        }
-      }
-    },
-    "/followers/scan": {
-      "post": {
-        "tags": [
-          "Owners & Research"
-        ],
-        "operationId": "scanFollowers",
-        "summary": "Scan 10 to 500 X, Instagram, or TikTok followers for qualified leads ($0.15 per 100 sampled)",
-        "x-price-usd": 0.15,
-        "x-dealport-scope": "read",
         "requestBody": {
           "required": true,
           "content": {
@@ -4914,31 +5014,65 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "platform",
-                  "handle"
+                  "stage"
                 ],
                 "properties": {
-                  "platform": {
+                  "attempt_id": {
+                    "type": "string"
+                  },
+                  "token_id": {
+                    "type": "string"
+                  },
+                  "stage": {
                     "type": "string",
                     "enum": [
-                      "x",
-                      "instagram",
-                      "tiktok"
+                      "configured",
+                      "key_verified",
+                      "proof_passed"
                     ]
                   },
-                  "handle": {
-                    "type": "string"
+                  "agents_connected": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "claude-code",
+                        "codex",
+                        "cursor",
+                        "cli",
+                        "skill"
+                      ]
+                    }
                   },
-                  "limit": {
-                    "type": "integer",
-                    "minimum": 10,
-                    "maximum": 500
-                  },
-                  "icp_prompt": {
-                    "type": "string"
-                  },
-                  "project_id": {
-                    "type": "string"
+                  "first_call_summary": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "matching_count": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "matching_count_more": {
+                        "type": "boolean"
+                      },
+                      "sample_name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "sample_location": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "board_url": {
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               }
@@ -4947,7 +5081,23 @@
         },
         "responses": {
           "200": {
-            "description": "Scored follower leads matched against Dealport company Records."
+            "description": "Onboarding status recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -5196,6 +5346,18 @@
                     "type": "number",
                     "example": 0.01
                   },
+                  "parcel_record": {
+                    "type": "number",
+                    "example": 0.03
+                  },
+                  "warm_connection": {
+                    "type": "number",
+                    "example": 0.02
+                  },
+                  "follower_scan_per_100": {
+                    "type": "number",
+                    "example": 0.15
+                  },
                   "contact": {
                     "type": "number",
                     "example": 0.09
@@ -5229,6 +5391,18 @@
                   "record": {
                     "type": "number",
                     "example": 0.01
+                  },
+                  "parcel_record": {
+                    "type": "number",
+                    "example": 0.03
+                  },
+                  "warm_connection": {
+                    "type": "number",
+                    "example": 0.02
+                  },
+                  "follower_scan_per_100": {
+                    "type": "number",
+                    "example": 0.15
                   },
                   "owner_hit": {
                     "type": "number",
@@ -6039,14 +6213,56 @@
       },
       "OwnerLookupRequest": {
         "type": "object",
-        "required": [
-          "company_id"
-        ],
         "properties": {
           "company_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "description": "Dealport company UUID."
+            "description": "Dealport company UUID (optional when llc_name or property_address is provided)."
+          },
+          "llc_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "US LLC or holding entity name when company_id is omitted."
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two-letter US state code for LLC resolution."
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional city of the entity or property."
+          },
+          "mailing_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional tax or filing mailing address."
+          },
+          "care_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional care-of line from a deed or tax roll."
+          },
+          "property_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional US street address to unmask the property owner."
           },
           "person": {
             "type": [
@@ -6056,6 +6272,725 @@
             "description": "Optional full name of a specific principal on the company record."
           }
         }
+      },
+      "ParcelLookupRequest": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "US street address across any of the 50 states."
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "apn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bbl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "include_permits": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ParcelLookupResponse": {
+        "type": "object",
+        "required": [
+          "found",
+          "parcel_key",
+          "address",
+          "owner_is_entity",
+          "parcel_data",
+          "sources",
+          "cost_usd",
+          "remaining_balance_usd",
+          "board_url"
+        ],
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "parcel_key": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "county": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "apn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bbl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_is_entity": {
+            "type": "boolean"
+          },
+          "care_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mailing_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parcel_data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "url",
+                "title"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "cached": {
+            "type": "boolean"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "remaining_balance_usd": {
+            "type": "number"
+          },
+          "record_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "board_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "LlcResolveRequest": {
+        "type": "object",
+        "properties": {
+          "llc_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "US LLC, corporation, or holding entity name to unmask."
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two-letter US state code (e.g. CA, TX, DE)."
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mailing_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "care_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "property_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "company_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "person": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LlcResolveResponse": {
+        "type": "object",
+        "required": [
+          "found_owner",
+          "entity",
+          "person",
+          "phone",
+          "email",
+          "sources",
+          "cost_usd",
+          "remaining_balance_usd",
+          "record_url",
+          "board_url"
+        ],
+        "properties": {
+          "found_owner": {
+            "type": "boolean"
+          },
+          "entity": {
+            "type": "object",
+            "required": [
+              "name",
+              "entity_key",
+              "parent_entities"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "entity_key": {
+                "type": "string"
+              },
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mailing_address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "care_of": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "linked_company_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "linked_company_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent_entities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "parcel": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "person": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "linkedin_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confidence": {
+                "type": "number"
+              },
+              "resolution_path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "alternates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email_verified": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "url",
+                "title"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "cached_stage1": {
+            "type": "boolean"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "remaining_balance_usd": {
+            "type": "number"
+          },
+          "record_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "board_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "WarmConnectionRequest": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "check",
+              "save_profile"
+            ]
+          },
+          "origin": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "x_handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "linkedin_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instagram_handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "target": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "person_name": {
+                "type": "string"
+              },
+              "company_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "company_domain": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "x_handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "linkedin_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "city": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "x_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linkedin_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instagram_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tiktok_handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "WarmConnectionResponse": {
+        "type": "object",
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "connection_key": {
+            "type": "string"
+          },
+          "strength": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "mutual",
+              "background",
+              "none"
+            ]
+          },
+          "score": {
+            "type": "integer"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "opener": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "remaining_balance_usd": {
+            "type": "number"
+          },
+          "board_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "additionalProperties": true
+      },
+      "FollowerScanRequest": {
+        "type": "object",
+        "required": [
+          "platform",
+          "handle"
+        ],
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "x",
+              "instagram",
+              "tiktok"
+            ]
+          },
+          "handle": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 500,
+            "default": 100
+          },
+          "icp_prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "FollowerScanResponse": {
+        "type": "object",
+        "required": [
+          "scan_id",
+          "platform",
+          "handle",
+          "followers_sampled",
+          "leads_found",
+          "categories",
+          "summary",
+          "leads",
+          "cost_usd",
+          "remaining_balance_usd",
+          "board_url"
+        ],
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "x",
+              "instagram",
+              "tiktok"
+            ]
+          },
+          "handle": {
+            "type": "string"
+          },
+          "followers_sampled": {
+            "type": "integer"
+          },
+          "leads_found": {
+            "type": "integer"
+          },
+          "categories": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "headline": {
+                "type": "string"
+              },
+              "top_topics": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "leads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "remaining_balance_usd": {
+            "type": "number"
+          },
+          "board_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "additionalProperties": true
       },
       "OwnerLookupResponse": {
         "type": "object",

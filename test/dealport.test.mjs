@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -1093,9 +1093,9 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     // Direct SDK calls across every method
     const dp = new Dealport({ apiKey: "dp_live_sdk", baseUrl });
-    assert.equal(VERSION, "0.1.5");
+    assert.equal(VERSION, "0.1.6");
     assert.equal((await dp.health()).ok, true);
-    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.5");
+    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.6");
     const balData = (await dp.balance()).data;
     assert.equal(balData.available_usd, 4.75);
     assert.equal(balData.action_rates_usd.owner_hit, 0.09);
@@ -1402,7 +1402,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.name, "dealport");
-    assert.equal(pkg.version, "0.1.5");
+    assert.equal(pkg.version, "0.1.6");
     assert.equal(VERSION, pkg.version);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.dependencies, undefined);
@@ -1696,6 +1696,90 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.ok(openapi.paths["/projects/{projectId}/runs"]);
     assert.ok(openapi.paths["/projects/{projectId}/runs/{batchId}"]);
     assert.ok(openapi.paths["/avery"]);
+    assert.ok(openapi.paths["/onboarding/report"]);
+  });
+
+  it("supports one-prompt connect (--api-key-stdin) and doctor --proof without echoing secrets", async () => {
+    const tempHome = mkdtempSync(join(tmpdir(), "dp-cli-onb-"));
+    try {
+      mkdirSync(join(tempHome, ".codex"), { recursive: true });
+      writeFileSync(join(tempHome, ".claude.json"), JSON.stringify({ theme: "dark" }), { mode: 0o644 });
+      const reports = [];
+      const mockFetch = async (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/.well-known/skills/dealport/SKILL.md")) {
+          return new Response("---\nname: dealport\n---\n# Dealport\n", { status: 200 });
+        }
+        if (u.endsWith("/api/v1/onboarding/report")) {
+          reports.push(JSON.parse(String(init?.body ?? "{}")));
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (u.endsWith("/api/v1/balance")) {
+          return new Response(
+            JSON.stringify({ ok: true, data: { available_usd: 5, billing_url: "https://app.dealport.com/settings/billing" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (u.endsWith("/api/v1/companies/preview")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              matching_count: 1420,
+              matching_count_more: false,
+              sample: [{ id: "11111111-1111-4111-8111-111111111111", name: "Apex HVAC LLC", city: "Columbus", state: "OH" }],
+              board_url: "https://app.dealport.com/companies/find?state=OH&naics=238220",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("{}", { status: 404 });
+      };
+
+      const secret = "dp_live_testOnePromptOnboardingSecretKey123";
+      const out1 = [];
+      const err1 = [];
+      const { Readable } = await import("node:stream");
+      const stdinStream = Readable.from([`${secret}\n`]);
+      stdinStream.isTTY = false;
+
+      const code1 = await runCli(
+        [
+          "connect",
+          "--all",
+          "--api-key-stdin",
+          "--attempt-id",
+          "onb_test_attempt_123456",
+          "--token-id",
+          "tok_test_token_1234567890",
+        ],
+        {
+          env: { HOME: tempHome },
+          configDir: join(tempHome, ".config", "dealport"),
+          fetch: mockFetch,
+          stdin: stdinStream,
+          io: { stdout: (s) => out1.push(s), stderr: (s) => err1.push(s) },
+        },
+      );
+      assert.equal(code1, 0);
+      assert.equal([...out1, ...err1].join("\n").includes(secret), false);
+      assert.equal(statSync(join(tempHome, ".claude.json")).mode & 0o777, 0o600);
+
+      const out2 = [];
+      const code2 = await runCli(
+        ["doctor", "--proof", "--attempt-id", "onb_test_attempt_123456", "--token-id", "tok_test_token_1234567890"],
+        {
+          env: { HOME: tempHome },
+          configDir: join(tempHome, ".config", "dealport"),
+          fetch: mockFetch,
+          io: { stdout: (s) => out2.push(s), stderr: () => {} },
+        },
+      );
+      assert.equal(code2, 0);
+      assert.equal(out2.join("\n").includes("Apex HVAC LLC (Columbus, OH)"), true);
+      assert.deepEqual(reports.map((r) => r.stage), ["configured", "proof_passed"]);
+    } finally {
+      rmSync(tempHome, { recursive: true, force: true });
+    }
   });
 
   it("enforces Dealport V4 vocabulary invariants across every file in the repository", () => {
