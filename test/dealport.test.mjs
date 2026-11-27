@@ -1009,6 +1009,21 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.deepEqual(serverJson.remotes, [{ type: "streamable-http", url: MCP_SERVER_URL }]);
     assert.equal(existsSync(join(REPO_ROOT, ".github", "workflows", "mcp-registry.yml")), true);
 
+    // LobeHub Marketplace manifest (lhm.plugin.json) & Python SDK pyproject.toml version lockstep
+    const lhmManifest = JSON.parse(readFileSync(join(REPO_ROOT, "lhm.plugin.json"), "utf8"));
+    assert.equal(lhmManifest.identifier, "rkmasiello-dealport");
+    assert.equal(lhmManifest.name, "Dealport");
+    assert.equal(lhmManifest.version, pkg.version);
+    assert.equal(lhmManifest.cloudEndpoint, MCP_SERVER_URL);
+    assert.ok(Array.isArray(lhmManifest.tools) && lhmManifest.tools.length >= 15);
+    assert.ok(Array.isArray(lhmManifest.prompts) && lhmManifest.prompts.length >= 1);
+    assert.ok(Array.isArray(lhmManifest.resources) && lhmManifest.resources.length >= 1);
+
+    const pyprojectToml = readFileSync(join(REPO_ROOT, "python", "pyproject.toml"), "utf8");
+    assert.match(pyprojectToml, new RegExp(`^version\\s*=\\s*"${pkg.version.replaceAll(".", "\\.")}"`, "m"));
+    const pyInit = readFileSync(join(REPO_ROOT, "python", "src", "dealport", "__init__.py"), "utf8");
+    assert.ok(pyInit.includes(`__version__ = "${pkg.version}"`));
+
     // Every manifest version stays in lockstep with package.json
     for (const manifestRel of [
       "plugins/dealport/.claude-plugin/plugin.json",
@@ -1258,10 +1273,21 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
       const entries = readdirSync(dir, { withFileTypes: true });
       const files = [];
       for (const entry of entries) {
-        if (entry.name === ".git" || entry.name === "node_modules") continue;
+        if (
+          entry.name === ".git" ||
+          entry.name === "node_modules" ||
+          entry.name === "__pycache__" ||
+          entry.name === ".pytest_cache" ||
+          entry.name === ".hypothesis" ||
+          entry.name === "dist" ||
+          entry.name === "build" ||
+          entry.name.endsWith(".egg-info")
+        ) {
+          continue;
+        }
         const full = join(dir, entry.name);
         if (entry.isDirectory()) files.push(...walkFiles(full));
-        else files.push(full);
+        else if (!entry.name.endsWith(".pyc")) files.push(full);
       }
       return files;
     };

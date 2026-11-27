@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dealport"
+version = "0.1.2"
+description = "Official Dealport Python SDK, CLI, and AI agent tool adapters: the SMB knowledge layer for agents and humans."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [
+  { name = "Dealport", email = "support@dealport.com" }
+]
+keywords = [
+  "dealport",
+  "smb",
+  "private-companies",
+  "commercial-real-estate",
+  "origination",
+  "mcp",
+  "ai-agents",
+  "sdk",
+  "cli"
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries :: Python Modules"
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://dealport.com"
+Platform = "https://app.dealport.com"
+Documentation = "https://app.dealport.com/llms.txt"
+Repository = "https://github.com/rkmasiello/dealport"
+
+[project.scripts]
+dealport = "dealport.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

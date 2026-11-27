@@ -4,3 +4,10 @@ node_modules/
 .env
 .env.*
 coverage/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+build/
+dist/

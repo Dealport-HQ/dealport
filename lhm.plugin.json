@@ -1,0 +1,264 @@
+{
+  "author": "Dealport",
+  "authorUrl": "https://dealport.com",
+  "category": "developer",
+  "cloudEndpoint": "https://app.dealport.com/api/mcp",
+  "description": "The SMB knowledge layer for agents and humans: 28M+ US private companies, commercial buildings, cited public filings, verified human owners, and Avery introductions.",
+  "homepage": "https://dealport.com",
+  "icon": "https://app.dealport.com/icon.svg",
+  "identifier": "rkmasiello-dealport",
+  "name": "Dealport",
+  "prompts": [
+    {
+      "name": "dealport-buybox-sourcing",
+      "description": "Size a US private-company buy-box for $0.00, open cited Records, score fit into a Project, and resolve verified human owners."
+    },
+    {
+      "name": "dealport-csv-territory-match",
+      "description": "Match a CRM or territory CSV against 28M+ US company Records for $0.00 and monitor weekly changes."
+    },
+    {
+      "name": "dealport-nyc-building-origination",
+      "description": "Find commercial and multifamily NYC properties with upcoming loan maturities and resolve human building principals."
+    }
+  ],
+  "resources": [
+    {
+      "name": "dealport-rate-card",
+      "description": "Plain-USD pay-as-you-go action rates ($0.00 preview, list matching, annotations, and webhooks; $0.01 Record; $0.09 verified owner hit / $0.00 miss; $0.05/mo Project watch; $25.00 Warm Yes intro) and workspace guardrails.",
+      "uri": "dealport://rate-card"
+    }
+  ],
+  "tags": [
+    "dealport",
+    "smb",
+    "private-companies",
+    "commercial-real-estate",
+    "origination",
+    "mcp",
+    "ai-agents"
+  ],
+  "tools": [
+    {
+      "name": "preview_companies",
+      "description": "Size a US company buy-box for $0.00 before spending anything: returns matching_count, up to 5 sample companies, and a Project search link.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "description": "Two-letter US state code, e.g. OH" },
+          "counties": { "type": "array", "items": { "type": "string" }, "description": "Counties within state" },
+          "cities": { "type": "array", "items": { "type": "string" }, "description": "Cities within state" },
+          "naics": { "type": "array", "items": { "type": "string" }, "description": "2-to-6 digit NAICS codes" },
+          "domain": { "type": "string", "description": "Company website domain" },
+          "name_starts_with": { "type": "string", "description": "Company name prefix" },
+          "min_revenue": { "type": "number", "description": "Minimum annual revenue in USD" },
+          "max_revenue": { "type": "number", "description": "Maximum annual revenue in USD" },
+          "min_employees": { "type": "number", "description": "Minimum headcount" },
+          "max_employees": { "type": "number", "description": "Maximum headcount" },
+          "independent": { "type": "boolean", "description": "Only privately held independent companies" }
+        }
+      }
+    },
+    {
+      "name": "search_companies",
+      "description": "Search Dealport's 28M+ US company Records across geography, NAICS codes, revenue, headcount, independence, licenses, or domain. $0.01 per fresh company ($0.00 repeat within 30 days).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "description": "Two-letter US state code" },
+          "naics": { "type": "array", "items": { "type": "string" }, "description": "2-to-6 digit NAICS codes" },
+          "min_revenue": { "type": "number", "description": "Minimum annual revenue in USD" },
+          "max_revenue": { "type": "number", "description": "Maximum annual revenue in USD" },
+          "min_employees": { "type": "number", "description": "Minimum headcount" },
+          "max_employees": { "type": "number", "description": "Maximum headcount" },
+          "independent": { "type": "boolean", "description": "Only privately held independent companies" },
+          "limit": { "type": "integer", "description": "Maximum companies to return (1 to 50)" },
+          "offset": { "type": "integer", "description": "Pagination offset" }
+        }
+      }
+    },
+    {
+      "name": "search_buildings",
+      "description": "Search NYC commercial and multifamily buildings by borough, unit count, loan maturity year, lender type, and distress signals. $0.01 per property ($0.00 repeat within 30 days).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["borough"],
+        "properties": {
+          "borough": { "type": "string", "enum": ["MN", "BK", "QN", "BX", "SI"], "description": "NYC borough code" },
+          "min_units": { "type": "integer", "description": "Minimum residential units" },
+          "loan_due_by": { "type": "integer", "description": "Estimated mortgage maturity year upper bound" },
+          "loan_holder": { "type": "string", "enum": ["agency", "cmbs", "bank"], "description": "Lender category" },
+          "signal": { "type": "string", "description": "Property regulatory or distress signal" },
+          "limit": { "type": "integer", "description": "Maximum buildings to return (1 to 50)" }
+        }
+      }
+    },
+    {
+      "name": "get_record",
+      "description": "Open one cited company Record (UUID) or NYC building Record (10-digit BBL) with primary public-filing citations, principals, and identifiers. $0.01 ($0.00 repeat within 30 days).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "description": "Dealport company UUID or 10-digit NYC BBL" }
+        }
+      }
+    },
+    {
+      "name": "fetch_company_pages",
+      "description": "Read clean Markdown from company websites by Dealport company UUID or domain. $0.00 cached within 30 days / $0.01 live.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "company_ids": { "type": "array", "items": { "type": "string" }, "description": "Dealport company UUIDs" },
+          "domains": { "type": "array", "items": { "type": "string" }, "description": "Company website domains" },
+          "paths": { "type": "array", "items": { "type": "string" }, "description": "URL paths to read" },
+          "force_refresh": { "type": "boolean", "description": "Force live website fetch" }
+        }
+      }
+    },
+    {
+      "name": "match_company_list",
+      "description": "Match a CSV or array of company names and domains against Dealport's 28M+ US company Records for $0.00.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "csv": { "type": "string", "description": "CSV text containing company names, domains, cities, or states" },
+          "project_name": { "type": "string", "description": "Optional Project name" },
+          "watch": { "type": "boolean", "description": "Enable weekly Project monitoring ($0.05/mo per watched company)" }
+        }
+      }
+    },
+    {
+      "name": "find_owner",
+      "description": "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile. $0.09 on verified hit; $0.00 on miss or 30-day repeat.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["company_id"],
+        "properties": {
+          "company_id": { "type": "string", "description": "Dealport company UUID" },
+          "person": { "type": "string", "description": "Optional specific principal name" }
+        }
+      }
+    },
+    {
+      "name": "find_contact",
+      "description": "Resolve a company stakeholder's verified direct phone, email, and professional profile. $0.09 on verified hit; $0.00 on miss or 30-day repeat.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["company_id"],
+        "properties": {
+          "company_id": { "type": "string", "description": "Dealport company UUID" },
+          "person": { "type": "string", "description": "Optional stakeholder name" }
+        }
+      }
+    },
+    {
+      "name": "research_building_owners",
+      "description": "Quote ($0.00) or resolve ($0.05/owner) the human owners and direct contacts behind 1 to 50 NYC building BBLs.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["bbls"],
+        "properties": {
+          "bbls": { "type": "array", "items": { "type": "string" }, "description": "10-digit NYC BBL identifiers" },
+          "confirm_max_usd": { "type": "number", "description": "Maximum USD spend confirmation after quote" }
+        }
+      }
+    },
+    {
+      "name": "research_company",
+      "description": "Start deep cited company research covering operations, ownership structure, financials, and principal contacts. $0.50 ($0.00 repeat within 30 days).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["company_id"],
+        "properties": {
+          "company_id": { "type": "string", "description": "Dealport company UUID" }
+        }
+      }
+    },
+    {
+      "name": "get_research",
+      "description": "Poll or read a cited company research job started with research_company for $0.00.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["research_id"],
+        "properties": {
+          "research_id": { "type": "string", "description": "Research job UUID" }
+        }
+      }
+    },
+    {
+      "name": "annotate_companies",
+      "description": "Save 0-100 rubric scores, verdicts, rationales, and custom fields into a Dealport Project for $0.00.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_name": { "type": "string", "description": "Target Project name" },
+          "items": { "type": "array", "items": { "type": "object" }, "description": "Company score and rationale items" }
+        }
+      }
+    },
+    {
+      "name": "watch_companies",
+      "description": "Monitor target companies weekly in a Dealport Project for leadership, headcount, license, and filing signals ($0.05/company/month).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["company_ids"],
+        "properties": {
+          "company_ids": { "type": "array", "items": { "type": "string" }, "description": "Dealport company UUIDs" },
+          "project_name": { "type": "string", "description": "Project name" }
+        }
+      }
+    },
+    {
+      "name": "what_changed",
+      "description": "Read weekly leadership, staff, filing, license, and news signals across watched companies for $0.00.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "days": { "type": "integer", "description": "Lookback window in days (default 7)" },
+          "project_id": { "type": "string", "description": "Optional Project UUID" }
+        }
+      }
+    },
+    {
+      "name": "account_balance",
+      "description": "Read available plain-USD balance, monthly spend caps, key scopes, and per-action USD rates for $0.00.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "avery_status",
+      "description": "Read active owner outreach conversations and pending Warm Yes introductions from Avery (Dealport's AI outreach specialist) for $0.00.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "avery_reach_out",
+      "description": "Ask Avery (Dealport's AI outreach specialist, who always discloses she is an AI) to reach out to a business owner ($0.02 per email sent).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "company_id": { "type": "string", "description": "Dealport company UUID" },
+          "intent": { "type": "string", "description": "Origination or partnership intent" }
+        }
+      }
+    },
+    {
+      "name": "avery_accept_intro",
+      "description": "Accept a double-opt-in Warm Yes owner introduction from Avery ($25.00).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["conversation_id"],
+        "properties": {
+          "conversation_id": { "type": "string", "description": "Avery conversation identifier" }
+        }
+      }
+    }
+  ],
+  "version": "0.1.2"
+}

@@ -7,7 +7,7 @@
 
 Dealport holds cited **Records** on **28M+ US private companies**, the commercial buildings they own, and the human principals behind them, backed by primary public filings (state corporate registries, UCC filings, Medicare & CMS cost reports, state health and trade licenses, SEC Form ADV, property & mortgage deeds, and cached company websites).
 
-Connect your own AI or code via **CLI**, **MCP**, **TypeScript/JS SDK**, **Agent Skills**, or **REST API**. Every account starts with a **$5.00 free balance** and pays as you go in plain USD.
+Connect your own AI or code via **CLI**, **MCP**, **TypeScript/JS SDK**, **Python SDK**, **Agent Skills**, or **REST API**. Every account starts with a **$5.00 free balance** and pays as you go in plain USD.
 
 - **Platform & API keys:** [app.dealport.com](https://app.dealport.com)
 - **AI bootstrap (`llms.txt`):** [app.dealport.com/llms.txt](https://app.dealport.com/llms.txt)
@@ -160,6 +160,25 @@ Runnable end-to-end scripts live in [`examples/`](./examples):
 - [`examples/01-size-and-score-market.mjs`](./examples/01-size-and-score-market.mjs)
 - [`examples/02-match-csv-and-find-owners.mjs`](./examples/02-match-csv-and-find-owners.mjs)
 - [`examples/03-commercial-building-owners.mjs`](./examples/03-commercial-building-owners.mjs)
+
+---
+
+## Python SDK & Agent Tool Adapters (`python/`)
+
+Zero-dependency official Python package (`Python >= 3.10`, stdlib `urllib.request`, MIT) in [`python/`](./python) for Python apps and agent frameworks (OpenAI Agents SDK, Anthropic SDK, LangGraph/LangChain, CrewAI, Agno, LlamaIndex, AutoGen, DSPy):
+
+```bash
+pip install "dealport @ git+https://github.com/rkmasiello/dealport.git#subdirectory=python"
+```
+
+```python
+from dealport import Dealport
+from dealport.tools import anthropic_tools, as_callables, openai_tools
+
+dp = Dealport()  # reads DP_API_KEY or ~/.config/dealport/credentials.json
+preview = dp.preview_companies(state="OH", naics=["238220"], min_employees=15, independent=True)
+tools = as_callables(dp)  # or openai_tools() / anthropic_tools()
+```
 
 ---
 

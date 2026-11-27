@@ -1,0 +1,96 @@
+# Dealport Python SDK, CLI & Agent Tool Adapters
+
+Zero-dependency official Python package (`Python >= 3.10`, standard library `urllib.request`, MIT license) for **Dealport**: the SMB knowledge layer for agents and humans across **28M+ US private companies**, the commercial buildings they own, and the human principals behind them, with primary public-filing citations.
+
+Every account starts with a **$5.00 free balance** and pays as you go in plain USD at [app.dealport.com](https://app.dealport.com).
+
+## Install
+
+```bash
+pip install ./python
+# or from GitHub:
+pip install "dealport @ git+https://github.com/rkmasiello/dealport.git#subdirectory=python"
+```
+
+## Quickstart (`Dealport` Client)
+
+`Dealport()` automatically reads `DP_API_KEY` or `~/.config/dealport/credentials.json` (`0600` permissions, shared with `npx dealport login`).
+
+```python
+from dealport import Dealport, DealportError
+
+dp = Dealport()
+
+# 1. Size a US buy-box for free ($0.00)
+preview = dp.preview_companies(
+    state="OH",
+    naics=["238220"],
+    min_employees=15,
+    independent=True,
+)
+print(f"Matching companies: {preview['matching_count']}")
+
+# 2. Search companies & open a cited Record ($0.01/record, $0.00 repeat within 30 days)
+companies = dp.search_companies(state="OH", naics=["238220"], independent=True, limit=5)["data"]
+record = dp.get_record(companies[0]["id"])["data"]
+
+# 3. Save 0-100 scores & rationales into a Dealport Project ($0.00)
+dp.annotate_companies(
+    project_name="Ohio Commercial HVAC",
+    items=[
+        {
+            "company_id": record["id"],
+            "score": 92,
+            "verdict": "priority",
+            "rationale": "Active state trade license, 25+ employees, independent owner-operator",
+        }
+    ],
+)
+
+# 4. Resolve verified human owner phone & email ($0.09 hit / $0.00 miss)
+try:
+    owner = dp.find_owner(record["id"])
+    print(owner.get("person"), owner.get("phone"), owner.get("email"))
+except DealportError as err:
+    if err.is_insufficient_balance:
+        print("Top up balance at https://app.dealport.com:", err)
+```
+
+## 2-Line Agent Tool Binding (`dealport.tools`)
+
+Bind Dealport tools directly into Python agent frameworks without external wrapper packages:
+
+```python
+from dealport import Dealport
+from dealport.tools import anthropic_tools, as_callables, dispatch_tool_call, openai_tools
+
+dp = Dealport()
+
+# OpenAI Chat Completions / Responses SDK:
+oa_tools = openai_tools()
+# result = dispatch_tool_call(dp, tool_call.function.name, tool_call.function.arguments)
+
+# Anthropic Messages SDK:
+claude_tools = anthropic_tools()
+# result = dispatch_tool_call(dp, tool_use.name, tool_use.input)
+
+# OpenAI Agents SDK, Agno, CrewAI, AutoGen, DSPy, LlamaIndex, or LangChain StructuredTool.from_function:
+functions = as_callables(dp)
+```
+
+Pass `include_avery_mutations=True` to include `avery_reach_out` and `avery_accept_intro` in agent tool lists, or `include_paid=False` to restrict an agent strictly to `$0.00` read/sizing/matching/annotation tools.
+
+## CLI (`dealport`)
+
+```bash
+dealport login --key dp_live_...
+dealport balance
+dealport preview --state OH --naics 238220 --min-employees 15 --independent
+dealport search --state OH --naics 238220 --limit 5 --json
+dealport record <company_id> --evidence
+dealport owner <company_id>
+```
+
+## License
+
+MIT
