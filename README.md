@@ -1,7 +1,7 @@
 # Dealport
 
 [![Dealport MCP connector](https://glama.ai/mcp/connectors/com.dealport/dealport/badges/score.svg)](https://glama.ai/mcp/connectors/com.dealport/dealport)
-[![Dealport on mcptry](https://mcptry.com/badge/com.dealport/dealport.svg)](https://mcptry.com/servers/com.dealport/dealport)
+[![Dealport on mcptry](https://mcptry.com/badge/com.dealport/dealport)](https://mcptry.com/servers/com.dealport/dealport)
 
 **The SMB knowledge layer for agents and humans.**
 
