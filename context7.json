@@ -1,0 +1,16 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Dealport",
+  "description": "TypeScript and Python SDK, CLI, MCP connector, and AI tool adapters for Dealport: search and research 28M+ US private companies, commercial buildings, cited public filings, and verified human owners.",
+  "folders": ["skills", "python", "plugins/dealport-claude"],
+  "excludeFolders": ["test", "python/tests", "dsh"],
+  "excludeFiles": ["LICENSE"],
+  "rules": [
+    "Always call previewCompanies (MCP: preview_companies, POST /api/v1/companies/preview) first to size the matching US company count at $0.00 before opening paid Records.",
+    "Every fact on a Dealport Record includes its primary filing source and basis (filed, observed, or estimate); preserve that basis when summarizing results.",
+    "Persist evaluated 0-100 scores, verdicts (priority, qualified, watch, pass), and rationales into a Dealport Project via annotateCompanies (MCP: annotate_companies) at $0.00.",
+    "Use dealport/tools (JS/TS) or dealport.tools (Python) for zero-dependency OpenAI, Anthropic, Vercel AI SDK, LangChain, CrewAI, and Agno tool definitions.",
+    "Require explicit human confirmation before calling averyReachOut (avery_reach_out) or averyAcceptIntro (avery_accept_intro)."
+  ],
+  "previousVersions": []
+}
