@@ -4,7 +4,7 @@
   "description": "Official Dealport CLI, TypeScript/JS SDK, MCP installer, and AI agent skills: the SMB knowledge layer for agents and humans.",
   "type": "module",
   "bin": {
-    "dealport": "./bin/dealport.mjs"
+    "dealport": "bin/dealport.mjs"
   },
   "main": "./src/index.mjs",
   "types": "./src/index.d.ts",
