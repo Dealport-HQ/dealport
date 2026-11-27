@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dealport",
+  "version": "0.1.2",
+  "description": "Size US SMB markets for $0.00, open cited company and commercial building Records across 28M+ US businesses, save ranked Projects, resolve verified human owners, and request double-opt-in introductions through Avery.",
+  "author": {
+    "name": "Dealport",
+    "email": "support@dealport.com",
+    "url": "https://dealport.com"
+  },
+  "homepage": "https://dealport.com",
+  "repository": "https://github.com/rkmasiello/dealport/tree/main/plugins/copilot",
+  "license": "MIT",
+  "keywords": [
+    "dealport",
+    "mcp",
+    "oauth",
+    "smb",
+    "private-companies",
+    "commercial-real-estate",
+    "origination"
+  ]
+}

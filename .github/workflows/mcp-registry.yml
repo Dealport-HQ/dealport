@@ -1,0 +1,57 @@
+name: MCP Registry
+
+# Validates and publishes server.json to the official MCP Registry
+# (https://registry.modelcontextprotocol.io), which GitHub's MCP Registry and
+# VS Code's MCP gallery read. Each version in server.json is immutable once
+# published, so tag pushes verify the tag matches server.json's version first.
+on:
+  push:
+    tags: ["v0.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.9
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches server.json version
+        if: github.ref_type == 'tag'
+        run: |
+          test "${GITHUB_REF_NAME#v}" = "$(jq -r .version server.json)"
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      - name: Validate server.json
+        run: ./mcp-publisher validate server.json
+      - name: Authenticate and publish to MCP Registry
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          server_name="$(jq -r .name server.json)"
+          if [[ "$server_name" == io.github.* ]]; then
+            ./mcp-publisher login github-oidc
+            ./mcp-publisher publish server.json
+          elif [[ -n "${MCP_PRIVATE_KEY:-}" ]]; then
+            ./mcp-publisher login dns --domain dealport.com
+            ./mcp-publisher publish server.json
+          else
+            echo "MCP_REGISTRY_PRIVATE_KEY is not set; skipping DNS publish for ${server_name} after validation."
+          fi

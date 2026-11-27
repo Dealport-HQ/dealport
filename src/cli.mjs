@@ -15,7 +15,7 @@ import {
   writeStoredCredentials,
 } from "./index.mjs";
 
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 
 function appendFlag(flags, key, value) {
   const existing = flags[key];

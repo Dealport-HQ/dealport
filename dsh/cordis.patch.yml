@@ -1,0 +1,26 @@
+# DeepSeek Harness (dsh) configuration layer contributed by the dealport bundle.
+#
+# `dealport-skill` registers the packaged SKILL.md on `ctx.skills` with zero
+# token required so the skill installs cleanly in every profile.
+#
+# `dealport-mcp` connects Dealport's Streamable HTTP MCP server and exposes its
+# tools as `mcp__dealport__*`. Because `@deepseek-ai/dsh-mcp-client` sends a
+# static Authorization header rather than running OAuth, this row stays DISABLED
+# until `DP_API_KEY` is present in the environment.
+#
+# Note: the `!!js` expression must NOT start with `!` because YAML parses a
+# leading `!` after `!!js` as a duplicate tag property.
+
+- insert:
+    - id: dealport-skill
+      name: dealport/dsh
+
+    - id: dealport-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      disabled: !!js (process.env.DP_API_KEY ?? '') === ''
+      config:
+        serverName: dealport
+        transport: streamable-http
+        url: https://app.dealport.com/api/mcp
+        headers:
+          Authorization: !!js '`Bearer ${process.env.DP_API_KEY}`'

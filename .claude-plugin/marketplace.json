@@ -4,13 +4,14 @@
   "description": "Official Dealport plugin and skills for AI agents: 28M+ US private companies, commercial buildings, cited public filings, verified human owners, and Avery introductions.",
   "owner": {
     "name": "Dealport",
+    "email": "support@dealport.com",
     "url": "https://dealport.com"
   },
   "plugins": [
     {
       "name": "dealport",
-      "source": "./",
-      "description": "Size markets free, pull cited SMB and building Records, save ranked Projects, resolve verified human owners, and broker double-opt-in introductions through Avery.",
+      "source": "./plugins/dealport",
+      "description": "Size markets free, pull cited SMB and building Records, save ranked Projects, resolve verified human owners, and request double-opt-in introductions through Avery.",
       "category": "productivity",
       "tags": [
         "dealport",

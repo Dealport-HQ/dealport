@@ -968,33 +968,281 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal((await dp.findOwner(SAMPLE_UUID_2)).cost_usd, 0);
   });
 
-  it("validates package, MCP Registry, Agent Skills, Claude/Cursor plugins, and OpenAPI 3.1 manifests", () => {
+  it("validates version lockstep, multi-host plugin marketplaces, DSH bundle, Agent Skills, and OpenAPI 3.1 manifests", async () => {
+    const parseFrontmatter = (relPath) => {
+      const raw = readFileSync(join(REPO_ROOT, relPath), "utf8");
+      const match = /^---\n([\s\S]*?)\n---\n/.exec(raw);
+      assert.ok(match, `${relPath} must open with YAML frontmatter`);
+      const out = {};
+      for (const line of match[1].trim().split("\n")) {
+        const idx = line.indexOf(":");
+        assert.ok(idx > 0, `Invalid frontmatter line in ${relPath}: ${line}`);
+        out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+      return { frontmatter: out, raw };
+    };
+
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.name, "dealport");
+    assert.equal(pkg.version, "0.1.2");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.dependencies, undefined);
     assert.equal(pkg.devDependencies, undefined);
+    assert.equal(pkg.scripts?.prepare, undefined);
+    for (const requiredEntry of ["bin", "src", "skills", "dsh", "openapi", "server.json", "README.md", "LICENSE"]) {
+      assert.ok(pkg.files.includes(requiredEntry), `package.json files missing ${requiredEntry}`);
+    }
+    for (const rel of pkg.files) {
+      assert.equal(existsSync(join(REPO_ROOT, rel)), true, `package.json files entry missing on disk: ${rel}`);
+    }
 
+    // CLI --version must track package.json version
+    const verIo = createIoCapture();
+    assert.equal(await runCli(["--version"], { env: {}, io: verIo }), 0);
+    assert.equal(verIo.stdoutText().trim(), pkg.version);
+
+    // MCP Registry server.json
     const serverJson = JSON.parse(readFileSync(join(REPO_ROOT, "server.json"), "utf8"));
+    assert.equal(serverJson.name, "com.dealport/dealport");
     assert.equal(serverJson.version, pkg.version);
-    assert.equal(serverJson.remotes[0].type, "streamable-http");
-    assert.equal(serverJson.remotes[0].url, MCP_SERVER_URL);
+    assert.ok(serverJson.description.length <= 100);
+    assert.deepEqual(serverJson.remotes, [{ type: "streamable-http", url: MCP_SERVER_URL }]);
+    assert.equal(existsSync(join(REPO_ROOT, ".github", "workflows", "mcp-registry.yml")), true);
 
+    // Every manifest version stays in lockstep with package.json
+    for (const manifestRel of [
+      "plugins/dealport/.claude-plugin/plugin.json",
+      "plugins/dealport/.cursor-plugin/plugin.json",
+      "plugins/dealport-claude/.claude-plugin/plugin.json",
+      "plugin/.codex-plugin/plugin.json",
+      "plugins/copilot/plugin.json",
+    ]) {
+      const manifest = JSON.parse(readFileSync(join(REPO_ROOT, manifestRel), "utf8"));
+      assert.equal(manifest.name, "dealport", `${manifestRel} name must be dealport`);
+      assert.equal(manifest.version, pkg.version, `${manifestRel} version drifted from package.json`);
+    }
+
+    // Bare skill & skills.sh
     const skillsSh = JSON.parse(readFileSync(join(REPO_ROOT, "skills.sh.json"), "utf8"));
     assert.ok(skillsSh.groupings[0].skills.includes("dealport"));
-    const skillMd = readFileSync(join(REPO_ROOT, "skills", "dealport", "SKILL.md"), "utf8");
-    assert.match(skillMd, /^---\nname: dealport\n/);
+    for (const stampedSkillRel of [
+      "skills/dealport/SKILL.md",
+      "plugins/dealport/skills/dealport/SKILL.md",
+      "plugins/copilot/skills/dealport/SKILL.md",
+    ]) {
+      const { frontmatter } = parseFrontmatter(stampedSkillRel);
+      assert.equal(frontmatter.name, "dealport");
+      assert.equal(frontmatter.version, pkg.version, `${stampedSkillRel} frontmatter version drifted`);
+      assert.ok(frontmatter.description.length >= 40);
+    }
 
-    const claudePlugin = JSON.parse(readFileSync(join(REPO_ROOT, ".claude-plugin", "plugin.json"), "utf8"));
-    assert.equal(claudePlugin.mcpServers.dealport.url, MCP_SERVER_URL);
+    // Separated watch webhook tools must be documented in every skill variant
+    const requiredWebhookTools = [
+      "list_watch_webhooks",
+      "create_watch_webhook",
+      "toggle_watch_webhook",
+      "test_watch_webhook",
+      "delete_watch_webhook",
+    ];
+    for (const skillRel of [
+      "skills/dealport/SKILL.md",
+      "plugins/dealport/skills/dealport/SKILL.md",
+      "plugins/dealport-claude/skills/dealport/SKILL.md",
+      "plugin/skills/dealport/SKILL.md",
+      "plugins/copilot/skills/dealport/SKILL.md",
+      "dsh/skills/dealport/SKILL.md",
+    ]) {
+      const { frontmatter, raw } = parseFrontmatter(skillRel);
+      assert.equal(frontmatter.name, "dealport");
+      for (const toolName of requiredWebhookTools) {
+        assert.equal(raw.includes(toolName), true, `${skillRel} missing webhook tool ${toolName}`);
+      }
+    }
+
+    // Claude Code & Cursor marketplaces -> ./plugins/dealport (never repo root)
+    assert.equal(existsSync(join(REPO_ROOT, ".claude-plugin", "plugin.json")), false);
+    assert.equal(existsSync(join(REPO_ROOT, ".cursor-plugin", "plugin.json")), false);
+    assert.equal(existsSync(join(REPO_ROOT, "mcp.json")), false);
 
     const claudeMarket = JSON.parse(readFileSync(join(REPO_ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
+    assert.equal(claudeMarket.name, "dealport");
+    assert.equal(claudeMarket.plugins.length, 1);
     assert.equal(claudeMarket.plugins[0].name, "dealport");
+    assert.equal(claudeMarket.plugins[0].source, "./plugins/dealport");
 
-    const cursorPlugin = JSON.parse(readFileSync(join(REPO_ROOT, ".cursor-plugin", "plugin.json"), "utf8"));
-    assert.equal(cursorPlugin.name, "dealport");
-    assert.equal(existsSync(join(REPO_ROOT, "mcp.json")), true);
+    const claudePlugin = JSON.parse(
+      readFileSync(join(REPO_ROOT, "plugins", "dealport", ".claude-plugin", "plugin.json"), "utf8"),
+    );
+    assert.deepEqual(claudePlugin.mcpServers, {
+      dealport: { type: "http", url: MCP_SERVER_URL },
+    });
+    assert.equal(
+      existsSync(join(REPO_ROOT, "plugins", "dealport", claudePlugin.icon.replace(/^\.\//, ""))),
+      true,
+    );
 
+    const cursorMarket = JSON.parse(readFileSync(join(REPO_ROOT, ".cursor-plugin", "marketplace.json"), "utf8"));
+    assert.equal(cursorMarket.name, "dealport");
+    assert.equal(cursorMarket.description, undefined);
+    assert.equal(cursorMarket.metadata.version, pkg.version);
+    assert.ok(cursorMarket.metadata.description);
+    assert.equal(cursorMarket.plugins[0].source, "./plugins/dealport");
+
+    const cursorPlugin = JSON.parse(
+      readFileSync(join(REPO_ROOT, "plugins", "dealport", ".cursor-plugin", "plugin.json"), "utf8"),
+    );
+    assert.equal(cursorPlugin.logo, "assets/logo.svg");
+    assert.equal(existsSync(join(REPO_ROOT, "plugins", "dealport", cursorPlugin.logo)), true);
+    assert.equal(cursorPlugin.skills, "./skills/");
+    assert.equal(cursorPlugin.mcpServers, "./mcp.json");
+    const cursorMcp = JSON.parse(readFileSync(join(REPO_ROOT, "plugins", "dealport", "mcp.json"), "utf8"));
+    assert.deepEqual(cursorMcp, { mcpServers: { dealport: { url: MCP_SERVER_URL } } });
+
+    // Anthropic Official Plugin Directory bundle (plugins/dealport-claude): isolated & connector-only
+    for (const marketRel of [
+      ".claude-plugin/marketplace.json",
+      ".cursor-plugin/marketplace.json",
+      ".github/plugin/marketplace.json",
+      ".agents/plugins/marketplace.json",
+    ]) {
+      const m = JSON.parse(readFileSync(join(REPO_ROOT, marketRel), "utf8"));
+      const sources = m.plugins.map((p) => (typeof p.source === "string" ? p.source : p.source?.path));
+      assert.equal(sources.includes("./plugins/dealport-claude"), false, `${marketRel} must not list dealport-claude`);
+    }
+    const claudeDirRoot = join(REPO_ROOT, "plugins", "dealport-claude");
+    assert.equal(existsSync(join(claudeDirRoot, "mcp.json")), false);
+    assert.equal(existsSync(join(claudeDirRoot, ".mcp.json")), false);
+    const claudeDirManifest = JSON.parse(
+      readFileSync(join(claudeDirRoot, ".claude-plugin", "plugin.json"), "utf8"),
+    );
+    assert.deepEqual(claudeDirManifest.mcpServers, {
+      dealport: { type: "http", url: `${MCP_SERVER_URL}?oauth=1` },
+    });
+    for (const urlKey of ["documentationUrl", "supportUrl", "privacyPolicyUrl", "termsOfServiceUrl"]) {
+      assert.match(claudeDirManifest[urlKey], /^https:\/\//);
+    }
+    const claudeDirReadme = readFileSync(join(claudeDirRoot, "README.md"), "utf8");
+    assert.ok(claudeDirReadme.trim().split(/\s+/).length >= 40);
+    const claudeDirSkill = readFileSync(join(claudeDirRoot, "skills", "dealport", "SKILL.md"), "utf8");
+    for (const bannedPhrase of [
+      "install.sh",
+      "curl ",
+      "| sh",
+      "npx ",
+      "uvx ",
+      "pip install",
+      "llms.txt",
+      ".well-known",
+      "/plugin install",
+      ".env",
+    ]) {
+      assert.equal(
+        claudeDirSkill.toLowerCase().includes(bannedPhrase.toLowerCase()),
+        false,
+        `plugins/dealport-claude SKILL.md must not include "${bannedPhrase}"`,
+      );
+    }
+    for (const requiredTool of [
+      "search_companies",
+      "get_record",
+      "find_owner",
+      "research_company",
+      "avery_reach_out",
+      "avery_accept_intro",
+      "delete_watch_webhook",
+      "remove_blocklist",
+    ]) {
+      assert.equal(claudeDirSkill.includes(requiredTool), true, `Missing ${requiredTool} in dealport-claude skill`);
+    }
+
+    // Codex / ChatGPT plugin (.agents/plugins/marketplace.json + plugin/)
+    const codexMarket = JSON.parse(readFileSync(join(REPO_ROOT, ".agents", "plugins", "marketplace.json"), "utf8"));
+    assert.equal(codexMarket.plugins[0].name, "dealport");
+    assert.deepEqual(codexMarket.plugins[0].source, { source: "local", path: "./plugin" });
+    assert.deepEqual(codexMarket.plugins[0].policy, { installation: "AVAILABLE", authentication: "ON_INSTALL" });
+
+    const codexManifest = JSON.parse(readFileSync(join(REPO_ROOT, "plugin", ".codex-plugin", "plugin.json"), "utf8"));
+    assert.ok(codexManifest.interface.shortDescription.length <= 30);
+    assert.ok(codexManifest.interface.defaultPrompt.length >= 1 && codexManifest.interface.defaultPrompt.length <= 3);
+    for (const relPath of [
+      codexManifest.skills,
+      codexManifest.mcpServers,
+      codexManifest.interface.composerIcon,
+      codexManifest.interface.logo,
+    ]) {
+      assert.ok(relPath.startsWith("./"));
+      assert.equal(existsSync(join(REPO_ROOT, "plugin", relPath.slice(2))), true, `Missing Codex path ${relPath}`);
+    }
+    const codexMcp = JSON.parse(readFileSync(join(REPO_ROOT, "plugin", ".mcp.json"), "utf8"));
+    assert.deepEqual(codexMcp, { mcpServers: { dealport: { url: MCP_SERVER_URL } } });
+    const codexSkill = readFileSync(join(REPO_ROOT, "plugin", "skills", "dealport", "SKILL.md"), "utf8");
+    for (const bannedPhrase of ["install.sh", "curl ", "| sh", "npx "]) {
+      assert.equal(codexSkill.toLowerCase().includes(bannedPhrase), false, `Codex skill forbids "${bannedPhrase}"`);
+    }
+
+    // GitHub Copilot CLI plugin (Agent Plugins 1.0.0)
+    const copilotMarket = JSON.parse(readFileSync(join(REPO_ROOT, ".github", "plugin", "marketplace.json"), "utf8"));
+    assert.equal(copilotMarket.name, "dealport");
+    assert.equal(copilotMarket.plugins[0].source, "./plugins/copilot");
+    const copilotPlugin = JSON.parse(readFileSync(join(REPO_ROOT, "plugins", "copilot", "plugin.json"), "utf8"));
+    assert.equal(copilotPlugin.$schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+    const allowedCopilotKeys = new Set([
+      "$schema",
+      "name",
+      "version",
+      "description",
+      "author",
+      "homepage",
+      "repository",
+      "license",
+      "keywords",
+      "extensions",
+    ]);
+    for (const key of Object.keys(copilotPlugin)) {
+      assert.equal(allowedCopilotKeys.has(key), true, `Disallowed Copilot plugin.json key: ${key}`);
+    }
+    assert.ok(copilotPlugin.keywords.every((k) => k === k.toLowerCase() && !k.includes(" ")));
+    const copilotMcp = JSON.parse(readFileSync(join(REPO_ROOT, "plugins", "copilot", "mcp.json"), "utf8"));
+    assert.deepEqual(copilotMcp, {
+      $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+      mcpServers: { dealport: { type: "streamable-http", url: MCP_SERVER_URL } },
+    });
+
+    // DeepSeek Harness (dsh) bundle & provider execution
+    assert.equal(pkg.dsh?.bundle?.patch, "./dsh/cordis.patch.yml");
+    assert.equal(pkg.exports["./dsh"]?.default, "./dsh/index.js");
+    const dshPatch = readFileSync(join(REPO_ROOT, "dsh", "cordis.patch.yml"), "utf8");
+    assert.match(dshPatch, /name:\s+dealport\/dsh/);
+    assert.match(dshPatch, /@deepseek-ai\/dsh-mcp-client/);
+    assert.equal(dshPatch.includes("disabled: !!js (process.env.DP_API_KEY ?? '') === ''"), true);
+    assert.equal(dshPatch.includes("!!js !"), false, "YAML !!js expression must never start with !");
+    assert.equal(dshPatch.includes(MCP_SERVER_URL), true);
+    assert.equal(dshPatch.includes("Bearer ${process.env.DP_API_KEY}"), true);
+
+    const dshEntrySource = readFileSync(join(REPO_ROOT, "dsh", "index.js"), "utf8");
+    assert.equal(dshEntrySource.includes("@deepseek-ai/"), false);
+    const dshModule = await import("../dsh/index.js");
+    assert.equal(dshModule.name, "dealport-skill");
+    assert.deepEqual(dshModule.inject, ["skills"]);
+    let registeredProviderFactory = null;
+    dshModule.apply({
+      skills: {
+        registerProvider: (fn) => {
+          registeredProviderFactory = fn;
+        },
+      },
+    });
+    assert.equal(typeof registeredProviderFactory, "function");
+    const dshProvider = registeredProviderFactory();
+    const listedSkills = await dshProvider.list();
+    assert.equal(listedSkills.length, 1);
+    assert.equal(listedSkills[0].name, "dealport");
+    assert.equal(listedSkills[0].source, "bundled");
+    const loadedSkill = await dshProvider.get(listedSkills[0]);
+    assert.equal(loadedSkill?.name, "dealport");
+    assert.ok(loadedSkill?.content.includes("mcp__dealport__preview_companies"));
+
+    // OpenAPI 3.1 manifest
     const openapi = JSON.parse(readFileSync(join(REPO_ROOT, "openapi", "openapi.json"), "utf8"));
     assert.equal(openapi.openapi, "3.1.0");
     assert.equal(openapi.servers[0].url, "https://app.dealport.com/api/v1");
@@ -1021,10 +1269,13 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     // Assemble forbidden patterns dynamically so this test file itself contains zero literal retired strings.
     const caseSensitiveForbidden = [
       ["Deal", "Port"].join(""),
+      "\u2014",
     ];
     const caseInsensitiveForbidden = [
       ["\\bcred", "its?\\b"].join(""),
-      ["\\busd\\s+wal", "let\\b"].join(""),
+      ["\\bwal", "lets?\\b"].join(""),
+      ["\\bwater", "falls?\\b"].join(""),
+      ["\\bwatch", "lists?\\b"].join(""),
       ["\\binstan", "tly\\b"].join(""),
       ["\\binbox", "kit\\b"].join(""),
       ["\\bsc", "out\\b"].join(""),
@@ -1057,17 +1308,22 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     const allowedCompatFiles = new Set(["src/cli.mjs", "test/dealport.test.mjs"]);
 
     const allFiles = walkFiles(REPO_ROOT);
-    assert.ok(allFiles.length >= 14, "Expected all repository files to be scanned");
+    assert.ok(allFiles.length >= 25, "Expected all repository files to be scanned");
 
     for (const filePath of allFiles) {
       const rel = relative(REPO_ROOT, filePath).replaceAll("\\", "/");
+      if (rel.endsWith(".png")) {
+        const buf = readFileSync(filePath);
+        assert.deepEqual([...buf.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `Invalid PNG header in ${rel}`);
+        continue;
+      }
       const content = readFileSync(filePath, "utf8");
 
       for (const exact of caseSensitiveForbidden) {
         assert.equal(
           content.includes(exact),
           false,
-          `Forbidden casing "${exact}" found in ${rel}`,
+          `Forbidden sequence "${exact === "\u2014" ? "em-dash" : exact}" found in ${rel}`,
         );
       }
 

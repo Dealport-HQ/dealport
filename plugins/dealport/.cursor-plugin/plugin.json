@@ -1,13 +1,15 @@
 {
   "name": "dealport",
   "displayName": "Dealport",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "The SMB knowledge layer for agents and humans: 28M+ US private companies, commercial buildings, cited public filings, verified human owners, and Avery introductions.",
   "author": {
     "name": "Dealport",
+    "email": "support@dealport.com",
     "url": "https://dealport.com"
   },
   "homepage": "https://dealport.com",
+  "repository": "https://github.com/rkmasiello/dealport",
   "license": "MIT",
   "keywords": [
     "dealport",
@@ -15,9 +17,11 @@
     "origination",
     "private-companies",
     "commercial-real-estate",
-    "mcp"
+    "mcp",
+    "oauth"
   ],
   "category": "research",
+  "logo": "assets/logo.svg",
   "skills": "./skills/",
   "mcpServers": "./mcp.json"
 }

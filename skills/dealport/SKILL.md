@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.1
+version: 0.1.2
 ---
 
 # Dealport: The SMB Knowledge Layer for Agents and Humans
@@ -52,9 +52,11 @@ Searching NYC commercial/multifamily buildings?
 ```bash
 npx dealport buildings --borough BK --min-units 20 --loan-due-by 2027 --json
 ```
+*(MCP equivalents: `search_companies`, `get_record`, `fetch_company_pages`, `match_company_list`, `search_buildings`)*
+
 Always state whether revenue, headcount, and ownership facts are `filed`, `observed`, or `estimate`.
 
-### Step 3: Persist Ranked Scores into a Dealport `Project` (`annotate`, `$0.00`)
+### Step 3: Persist Ranked Scores & Monitor in a Dealport `Project` (`annotate`, `$0.00`)
 Whenever you evaluate or rank candidate companies against a Playbook or buy-box rubric, **always write scores back into Dealport** so the human user can inspect the living Project in their workspace UI:
 ```bash
 npx dealport annotate \
@@ -68,7 +70,9 @@ npx dealport annotate \
 ```
 - `score`: integer `0` to `100`
 - `verdict`: `priority` | `qualified` | `watch` | `pass`
-- Cost: `$0.00` *(MCP equivalent: `annotate_companies`)*
+- Cost: `$0.00` *(MCP equivalents: `annotate_companies`, `get_annotations`, `list_projects`, `project_leads`)*
+
+To monitor companies weekly in a Project (`$0.05`/company/month, `$0.00` weekly `what_changed` diffs) or configure signed `X-Dealport-Signature` HTTPS Project webhooks (`$0.00`), use `watch_companies`, `what_changed`, and the separated webhook tools (`list_watch_webhooks`, `create_watch_webhook`, `toggle_watch_webhook`, `test_watch_webhook`, `delete_watch_webhook`), or CLI `npx dealport webhooks [list | create | test | delete]`. Ask explicit human confirmation before `delete_watch_webhook`.
 
 ### Step 4: Check `blocklist` & Resolve Human Principals (`owner`, `$0.09` hit / `$0.00` miss)
 Before unlocking contacts or outreach, check workspace exclusions (NDAs, portfolio companies, CRM accounts, passed deals) and resolve the verified human founder/owner (corporate registered agents and generic `info@`/`sales@` role inboxes are filtered out):
@@ -76,12 +80,14 @@ Before unlocking contacts or outreach, check workspace exclusions (NDAs, portfol
 npx dealport blocklist list --json
 npx dealport owner <company_id> --json
 ```
-If no verified human phone or email is found, the call costs `$0.00`.
+*(MCP equivalents: `list_blocklist`, `add_blocklist`, `remove_blocklist`, `find_owner`, `find_contact`, `research_building_owners` at `$0.05`/NYC building owner, `research_company` at `$0.50` + `get_research` at `$0.00`)*
+
+If no verified human phone or email is found, the call costs `$0.00`. Ask explicit human confirmation before `remove_blocklist`.
 
 ### Step 5: Ask Explicit Human Permission Before `avery`
 **Avery** is Dealport's AI outreach specialist for double-opt-in owner introductions. She writes privately to business owners, always discloses she is an AI, and brings back owners who opt in to talk. Always refer to Avery as **Dealport's AI outreach specialist** (never imply a human is writing or describe her as a customer-owned bot).
 
-- **Hard rule:** Never run `avery reach-out` (`$0.02`/email) or `avery accept-intro` (`$25.00`/accepted Warm Yes introduction) without **explicit human confirmation** naming the target company, human principal, and USD cost.
+- **Hard rule:** Never run `avery reach-out` / `avery_reach_out` (`$0.02`/email) or `avery accept-intro` / `avery_accept_intro` (`$25.00`/accepted Warm Yes introduction) without **explicit human confirmation** naming the target company, human principal, and USD cost.
 - The CLI enforces this with a required `--yes` flag on mutations:
   ```bash
   npx dealport avery status --json
@@ -95,14 +101,14 @@ New accounts start with a **$5.00 free balance** and no subscription. HTTP `402`
 
 | Action | CLI / SDK / MCP | Rate (USD) |
 | --- | --- | --- |
-| Market sizing, list matching, annotations, blocklist, flags, webhooks, diffs | `preview`, `match`, `annotate`, `blocklist`, `diff` | `$0.00` |
-| Repeat reads within 30 days in the same workspace | `search`, `buildings`, `record`, `owner`, `research` | `$0.00` |
-| Search row or full cited `Record` (company or building) | `search`, `buildings`, `record` | `$0.01` |
-| Website Markdown reader (`pages`) | `pages` | `$0.00` cached / `$0.01` live |
-| Monthly company monitoring in a `Project`, Playbook check, or NYC building owner lookup | `watch` | `$0.05` |
-| Verified human company owner / contact phone & email hit (`$0.00` on miss) | `owner`, `contact` | `$0.09` |
-| Deep cited company investigation (`$0.00` polling) | `research` | `$0.50` |
-| Outreach by Avery | `avery reach-out --yes` | `$0.02` / email |
-| Accepted double-opt-in Warm Yes owner introduction | `avery accept-intro --yes` | `$25.00` |
+| Market sizing, list matching, annotations, blocklist, flags, webhooks, diffs | `preview_companies`, `match_company_list`, `annotate_companies`, `list_blocklist`, `what_changed`, `list_watch_webhooks`, `create_watch_webhook`, `toggle_watch_webhook`, `test_watch_webhook`, `delete_watch_webhook` | `$0.00` |
+| Repeat reads within 30 days in the same workspace | `search_companies`, `search_buildings`, `get_record`, `find_owner`, `research_company` | `$0.00` |
+| Search row or full cited `Record` (company or building) | `search_companies`, `search_buildings`, `get_record` | `$0.01` |
+| Website Markdown reader (`pages`) | `fetch_company_pages` | `$0.00` cached / `$0.01` live |
+| Monthly company monitoring in a `Project`, Playbook check, or NYC building owner lookup | `watch_companies`, `run_project`, `research_building_owners` | `$0.05` |
+| Verified human company owner / contact phone & email hit (`$0.00` on miss) | `find_owner`, `find_contact` | `$0.09` |
+| Deep cited company investigation (`$0.00` polling) | `research_company`, `get_research` | `$0.50` |
+| Outreach by Avery | `avery_reach_out` / `avery reach-out --yes` | `$0.02` / email |
+| Accepted double-opt-in Warm Yes owner introduction | `avery_accept_intro` / `avery accept-intro --yes` | `$25.00` |
 
 **Enterprise:** Want Dealport's team to run origination end-to-end (searches, Playbooks, custom domains, campaigns, pipeline, and CRM sync)? Talk to Dealport at `https://dealport.com`.

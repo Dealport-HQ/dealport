@@ -45,7 +45,7 @@ Pass `--json` on any command for structured JSON output suitable for agents and 
 
 ---
 
-## Connect Your AI (MCP & Agent Skills)
+## Connect Your AI (MCP, Plugins & Agent Skills)
 
 Paste a single line into any AI assistant:
 
@@ -53,39 +53,51 @@ Paste a single line into any AI assistant:
 Set up Dealport: https://app.dealport.com/llms.txt
 ```
 
-### Claude Code
+### Claude Code (Plugin Marketplace or Direct MCP)
+Install the official plugin (remote OAuth MCP + workflow skill):
+```text
+/plugin marketplace add rkmasiello/dealport
+/plugin install dealport@dealport
+```
+*(After org transfer: `/plugin marketplace add withdealport/dealport`.)* Then run `/mcp`, pick `dealport`, and authenticate, or register the MCP server directly:
 ```bash
 claude mcp add --transport http dealport https://app.dealport.com/api/mcp
 ```
 
-### Cursor (`.cursor/mcp.json`)
+### Cursor
+Install from this repository's Cursor plugin marketplace (`.cursor-plugin/marketplace.json` -> `plugins/dealport`, URL-only OAuth MCP + skill), or write `.cursor/mcp.json` locally:
 ```bash
 npx dealport mcp cursor --write
 ```
-Or add manually:
-```json
-{
-  "mcpServers": {
-    "dealport": {
-      "url": "https://app.dealport.com/api/mcp",
-      "headers": {
-        "Authorization": "Bearer dp_live_..."
-      }
-    }
-  }
-}
+
+### GitHub Copilot CLI
+```bash
+copilot plugin marketplace add rkmasiello/dealport
+copilot plugin install dealport@dealport
 ```
 
-### Codex (`~/.codex/config.toml`)
+### Codex & ChatGPT
+Install via the Codex plugin marketplace (`.agents/plugins/marketplace.json`):
+```bash
+codex plugin marketplace add rkmasiello/dealport
+codex plugin add dealport@dealport
+```
+Or print `~/.codex/config.toml` directly:
 ```bash
 npx dealport mcp codex
 ```
 
-### Claude Desktop, Web & ChatGPT
+### DeepSeek Harness (`dsh`)
+```bash
+dsh plugin --profile <name> add github:rkmasiello/dealport
+```
+*(Set `export DP_API_KEY=dp_live_...` before starting `dsh` to enable the `mcp__dealport__*` tools automatically.)*
+
+### Claude Desktop, Web & ChatGPT Custom Connectors
 - **Claude Desktop / Web (OAuth):** Open **Settings -> Connectors -> Add custom connector**, name it **Dealport**, and enter `https://app.dealport.com/api/mcp`.
 - **ChatGPT / API-key connectors:** Use `https://app.dealport.com/api/mcp?key=dp_live_...` or pass `Authorization: Bearer dp_live_...`.
 
-### Agent Skills (`skills.sh`)
+### Agent Skills (`skills.sh` & ClawHub)
 Install the 5-step Dealport sourcing & origination workflow skill into Claude Code, Cursor, Codex, or Windsurf:
 ```bash
 npx skills add rkmasiello/dealport -s dealport

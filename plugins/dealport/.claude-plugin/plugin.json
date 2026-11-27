@@ -2,14 +2,20 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "dealport",
   "displayName": "Dealport",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "The SMB knowledge layer for agents and humans: 28M+ US private companies, commercial buildings, cited public filings, verified human owners, and Avery introductions.",
   "author": {
     "name": "Dealport",
+    "email": "support@dealport.com",
     "url": "https://dealport.com"
   },
   "homepage": "https://dealport.com",
-  "documentationUrl": "https://app.dealport.com/llms.txt",
+  "repository": "https://github.com/rkmasiello/dealport",
+  "icon": "./assets/logo.svg",
+  "documentationUrl": "https://dealport.com/docs",
+  "supportUrl": "https://dealport.com/docs",
+  "privacyPolicyUrl": "https://dealport.com/privacy",
+  "termsOfServiceUrl": "https://dealport.com/terms",
   "license": "MIT",
   "keywords": [
     "dealport",
@@ -19,7 +25,6 @@
     "commercial-real-estate",
     "mcp"
   ],
-  "skills": "./skills/",
   "mcpServers": {
     "dealport": {
       "type": "http",

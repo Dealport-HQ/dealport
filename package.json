@@ -1,6 +1,6 @@
 {
   "name": "dealport",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Official Dealport CLI, TypeScript/JS SDK, MCP installer, and AI agent skills: the SMB knowledge layer for agents and humans.",
   "type": "module",
   "bin": {
@@ -16,6 +16,9 @@
     "./cli": {
       "default": "./src/cli.mjs"
     },
+    "./dsh": {
+      "default": "./dsh/index.js"
+    },
     "./openapi.json": "./openapi/openapi.json",
     "./package.json": "./package.json"
   },
@@ -23,13 +26,18 @@
     "bin",
     "src",
     "skills",
+    "dsh",
     "openapi",
     "server.json",
     "skills.sh.json",
-    "mcp.json",
     "README.md",
     "LICENSE"
   ],
+  "dsh": {
+    "bundle": {
+      "patch": "./dsh/cordis.patch.yml"
+    }
+  },
   "engines": {
     "node": ">=20"
   },
@@ -45,7 +53,9 @@
     "mcp",
     "cli",
     "sdk",
-    "ai-agents"
+    "ai-agents",
+    "dsh-plugin",
+    "deepseek-harness"
   ],
   "author": "Dealport (https://dealport.com)",
   "homepage": "https://dealport.com",
