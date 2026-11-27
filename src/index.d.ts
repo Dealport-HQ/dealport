@@ -1,4 +1,4 @@
-export declare const VERSION = "0.1.4";
+export declare const VERSION = "0.1.5";
 export declare const DEFAULT_BASE_URL = "https://app.dealport.com";
 export declare const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export declare const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -713,9 +713,86 @@ export declare class Dealport {
   fetchPages(input: string | string[] | FetchPagesInput): Promise<FetchPagesResponse>;
   matchCompanies(input: MatchCompaniesInput): Promise<MatchCompaniesResponse>;
   findOwner(
-    companyIdOrInput: string | { companyId?: string; company_id?: string; person?: string },
+    companyIdOrInput:
+      | string
+      | {
+          companyId?: string;
+          company_id?: string;
+          llcName?: string;
+          llc_name?: string;
+          propertyAddress?: string;
+          property_address?: string;
+          state?: string;
+          mailingAddress?: string;
+          mailing_address?: string;
+          person?: string;
+        },
     options?: { person?: string },
   ): Promise<OwnerContactResponse>;
+  lookupProperty(
+    addressOrInput:
+      | string
+      | {
+          address?: string;
+          city?: string;
+          state?: string;
+          zip?: string;
+          apn?: string;
+          bbl?: string;
+          includePermits?: boolean;
+          include_permits?: boolean;
+        },
+    options?: { city?: string; state?: string; zip?: string; apn?: string; includePermits?: boolean },
+  ): Promise<Record<string, unknown>>;
+  resolveLlcOwner(
+    llcOrInput:
+      | string
+      | {
+          llcName?: string;
+          llc_name?: string;
+          state?: string;
+          city?: string;
+          mailingAddress?: string;
+          mailing_address?: string;
+          careOf?: string;
+          care_of?: string;
+          propertyAddress?: string;
+          property_address?: string;
+          companyId?: string;
+          company_id?: string;
+          person?: string;
+        },
+    options?: { state?: string; city?: string; mailingAddress?: string; careOf?: string; person?: string },
+  ): Promise<Record<string, unknown>>;
+  getConnections(params?: { limit?: number }): Promise<Record<string, unknown>>;
+  saveSocialProfile(input?: {
+    xHandle?: string | null;
+    x_handle?: string | null;
+    linkedinUrl?: string | null;
+    linkedin_url?: string | null;
+    instagramHandle?: string | null;
+    instagram_handle?: string | null;
+    tiktokHandle?: string | null;
+    tiktok_handle?: string | null;
+  }): Promise<Record<string, unknown>>;
+  findConnection(
+    personOrInput: string | Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>>;
+  scanFollowers(
+    handleOrInput:
+      | string
+      | {
+          platform?: "x" | "instagram" | "tiktok";
+          handle: string;
+          limit?: number;
+          icpPrompt?: string;
+          icp_prompt?: string;
+          projectId?: string;
+          project_id?: string;
+        },
+    options?: { platform?: "x" | "instagram" | "tiktok"; limit?: number; icpPrompt?: string; projectId?: string },
+  ): Promise<Record<string, unknown>>;
   findContact(
     companyIdOrInput: string | { companyId?: string; company_id?: string; person?: string; role?: string },
     options?: { person?: string; role?: string },

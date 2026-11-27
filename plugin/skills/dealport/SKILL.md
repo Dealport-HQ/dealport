@@ -28,7 +28,7 @@ New accounts start with a **$5.00 free USD balance** and no subscription. If a c
 | Cited company or building `Record` | `search_companies`, `search_buildings`, `get_record` | `$0.01` |
 | Website Markdown fetch | `fetch_company_pages` | `$0.00` cached / `$0.01` live |
 | Monthly `Project` watch, Playbook check, or NYC building owner | `watch_companies`, `run_project`, `research_building_owners` | `$0.05` |
-| Verified company owner / contact phone & email hit (`$0.00` miss or 30-day repeat) | `find_owner`, `find_contact` | `$0.09` |
+| Verified company owner / contact phone & email hit (`$0.00` miss or 30-day repeat) | `find_owner`, `find_contact`, `resolve_llc_owner` (plus `$0.03` 50-state `lookup_property`, `$0.02` `find_connection`, and `$0.15`/100 `scan_followers`) | `$0.09` |
 | Deep cited company research (`$0.00` poll) | `research_company`, `get_research` | `$0.50` |
 | Outreach by Avery (up to 150 owners/month self-serve) | `avery_reach_out` | `$0.02` / email |
 | Accepted double-opt-in Warm Yes introduction | `avery_accept_intro` | `$25.00` |

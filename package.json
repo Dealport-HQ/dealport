@@ -1,6 +1,6 @@
 {
   "name": "dealport",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Official Dealport CLI, TypeScript/JS SDK, MCP installer, and AI agent skills: the SMB knowledge layer for agents and humans.",
   "type": "module",
   "bin": {

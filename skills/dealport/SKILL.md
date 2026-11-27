@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.4
+version: 0.1.5
 ---
 
 # Dealport: The SMB Knowledge Layer for Agents and Humans
@@ -80,7 +80,7 @@ Before unlocking contacts or outreach, check workspace exclusions (NDAs, portfol
 npx dealport blocklist list --json
 npx dealport owner <company_id> --json
 ```
-*(MCP equivalents: `list_blocklist`, `add_blocklist`, `remove_blocklist`, `find_owner`, `find_contact`, `research_building_owners` at `$0.05`/NYC building owner, `research_company` at `$0.50` + `get_research` at `$0.00`)*
+*(MCP equivalents: `list_blocklist`, `add_blocklist`, `remove_blocklist`, `find_owner`, `find_contact`, `resolve_llc_owner` (plus `$0.03` 50-state `lookup_property`, `$0.02` `find_connection`, and `$0.15`/100 `scan_followers`), `research_building_owners` at `$0.05`/NYC building owner, `research_company` at `$0.50` + `get_research` at `$0.00`)*
 
 If no verified human phone or email is found, the call costs `$0.00`. Ask explicit human confirmation before `remove_blocklist`.
 

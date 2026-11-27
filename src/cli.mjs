@@ -115,13 +115,17 @@ Discovery, Records & Matching:
   preview [filters]                        Size a market & view 5 sample companies ($0.00)
   search [filters] [--limit N]             Search 28M+ US private companies ($0.01/record, 30d free repeat)
   buildings --borough <MN|BK|QN|BX|SI>     Search commercial & multifamily properties ($0.01/record)
+  property <address> [--permits]           50-state US parcel & deed owner lookup ($0.03/parcel, 30d free repeat)
   record <id_or_bbl> [--evidence]          Open a cited company or building Record ($0.01, 30d free repeat)
   pages <id_or_domain...> [--paths /,...]  Read clean SMB website Markdown ($0.00 cached / $0.01 live)
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
 Owners, Research, Projects & Avery:
   owner <company_id> [--person "Name"]     Resolve verified human owner + phone/email ($0.09 hit / $0.00 miss)
+  llc <name> [--state XX] [--address "..."] Unmask US LLC or property address to human owner ($0.09 hit / $0.00 miss)
   contact <company_id> [--person] [--role] Resolve direct contact phone/email ($0.09 hit / $0.00 miss)
+  connections [check | profile]            Check warm social/career paths ($0.02 hit / $0.00 none) or save handles ($0.00)
+  followers <handle> [--platform x]        Scan social followers for leads ($0.15 per 100 sampled)
   research <company_id_or_id> [--poll]     Run deep cited company research ($0.50; $0.00 poll/30d repeat)
   annotate --company <uuid> [--score N]    Save 0-100 score, verdict & rationale to a Project ($0.00)
   annotations [--verdict priority]         Query saved scores & rationales ($0.00)
@@ -922,6 +926,158 @@ export async function runCli(argv, options = {}) {
         ...(d.board_url ? [`Project Board: ${d.board_url}`] : []),
       ];
       io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "property" || cmd === "parcel") {
+      const address = typeof flags.address === "string" ? flags.address : positional[1];
+      const bbl = typeof flags.bbl === "string" ? flags.bbl : undefined;
+      if (!address && !bbl) {
+        io.stderr('Usage: dealport property "<US street address>" [--state XX] [--permits]');
+        return 1;
+      }
+      const res = await client.lookupProperty({
+        address,
+        city: typeof flags.city === "string" ? flags.city : undefined,
+        state: typeof flags.state === "string" ? flags.state : undefined,
+        zip: typeof flags.zip === "string" ? flags.zip : undefined,
+        apn: typeof flags.apn === "string" ? flags.apn : undefined,
+        bbl,
+        includePermits: Boolean(flags.permits || flags["include-permits"]),
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      io.stdout(
+        `Parcel: ${res.address ?? address ?? bbl} · Owner: ${res.owner_name ?? "Not found"}` +
+          (res.apn ? ` · APN: ${res.apn}` : "") +
+          `\nCost: ${Number(res.cost_usd ?? 0).toFixed(2)} · Balance: ${Number(res.remaining_balance_usd ?? 0).toFixed(2)}` +
+          (res.board_url ? `\nBoard: ${res.board_url}` : ""),
+      );
+      return 0;
+    }
+
+    if (cmd === "llc" || cmd === "unmask") {
+      const llcName =
+        typeof flags.llc === "string"
+          ? flags.llc
+          : typeof flags["llc-name"] === "string"
+            ? flags["llc-name"]
+            : positional[1];
+      const propertyAddress =
+        typeof flags["property-address"] === "string"
+          ? flags["property-address"]
+          : typeof flags.address === "string"
+            ? flags.address
+            : undefined;
+      const companyId = typeof flags.company === "string" ? flags.company : undefined;
+      if (!llcName && !propertyAddress && !companyId) {
+        io.stderr('Usage: dealport llc "<Entity Name LLC>" [--state CA] [--mailing-address "..."] [--address "..."]');
+        return 1;
+      }
+      const res = await client.resolveLlcOwner({
+        llcName,
+        state: typeof flags.state === "string" ? flags.state : undefined,
+        city: typeof flags.city === "string" ? flags.city : undefined,
+        mailingAddress: typeof flags["mailing-address"] === "string" ? flags["mailing-address"] : undefined,
+        careOf: typeof flags["care-of"] === "string" ? flags["care-of"] : undefined,
+        propertyAddress,
+        companyId,
+        person: typeof flags.person === "string" ? flags.person : undefined,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const p = res.person ?? null;
+      io.stdout(
+        `Entity: ${res.entity?.name ?? llcName ?? propertyAddress ?? ""}` +
+          ` -> Principal: ${p?.name ?? "None verified"}${p?.role ? ` (${p.role})` : ""}` +
+          ` · Phone: ${res.phone ?? "-"} · Email: ${res.email ?? "-"}` +
+          `\nCost: ${Number(res.cost_usd ?? 0).toFixed(2)} · Balance: ${Number(res.remaining_balance_usd ?? 0).toFixed(2)}`,
+      );
+      return 0;
+    }
+
+    if (cmd === "connections" || cmd === "connection") {
+      const sub = positional[1] ?? "";
+      if (sub === "profile") {
+        const hasEdits = Boolean(flags.x || flags.linkedin || flags.instagram || flags.tiktok);
+        const res = hasEdits
+          ? await client.saveSocialProfile({
+              xHandle: typeof flags.x === "string" ? flags.x : undefined,
+              linkedinUrl: typeof flags.linkedin === "string" ? flags.linkedin : undefined,
+              instagramHandle: typeof flags.instagram === "string" ? flags.instagram : undefined,
+              tiktokHandle: typeof flags.tiktok === "string" ? flags.tiktok : undefined,
+            })
+          : await client.getConnections();
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      if (!sub || sub === "list") {
+        const personFlag = typeof flags.person === "string" ? flags.person : "";
+        if (!personFlag) {
+          const res = await client.getConnections();
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+      }
+      const personName =
+        typeof flags.person === "string"
+          ? flags.person
+          : sub === "check"
+            ? positional[2]
+            : sub;
+      if (!personName) {
+        io.stderr('Usage: dealport connections [check "<Person Name>" --company "Acme" | profile --x @handle]');
+        return 1;
+      }
+      const res = await client.findConnection({
+        personName,
+        companyName: typeof flags.company === "string" ? flags.company : undefined,
+        companyDomain: typeof flags.domain === "string" ? flags.domain : undefined,
+        xHandle: typeof flags.x === "string" ? flags.x : undefined,
+        linkedinUrl: typeof flags.linkedin === "string" ? flags.linkedin : undefined,
+        city: typeof flags.city === "string" ? flags.city : undefined,
+        state: typeof flags.state === "string" ? flags.state : undefined,
+        myXHandle: typeof flags["my-x"] === "string" ? flags["my-x"] : undefined,
+        myLinkedinUrl: typeof flags["my-linkedin"] === "string" ? flags["my-linkedin"] : undefined,
+        myInstagramHandle: typeof flags["my-instagram"] === "string" ? flags["my-instagram"] : undefined,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      io.stdout(
+        `Warm path (${personName}): ${res.strength ?? "none"}` +
+          (res.opener ? `\nOpener: ${res.opener}` : "") +
+          `\nCost: ${Number(res.cost_usd ?? 0).toFixed(2)} · Balance: ${Number(res.remaining_balance_usd ?? 0).toFixed(2)}`,
+      );
+      return 0;
+    }
+
+    if (cmd === "followers") {
+      const handle = typeof flags.handle === "string" ? flags.handle : positional[1];
+      if (!handle) {
+        io.stderr('Usage: dealport followers <@handle> [--platform x|instagram|tiktok] [--limit 100] [--icp "..."]');
+        return 1;
+      }
+      const res = await client.scanFollowers({
+        platform: typeof flags.platform === "string" ? flags.platform : "x",
+        handle,
+        limit: typeof flags.limit === "string" ? Number(flags.limit) : undefined,
+        icpPrompt: typeof flags.icp === "string" ? flags.icp : (typeof flags["icp-prompt"] === "string" ? flags["icp-prompt"] : undefined),
+        projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
+      });
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      io.stdout(
+        `Follower scan (@${res.handle ?? handle}): ${res.leads_found ?? 0} leads from ${res.followers_sampled ?? 0} sampled` +
+          `\nCost: ${Number(res.cost_usd ?? 0).toFixed(2)} · Balance: ${Number(res.remaining_balance_usd ?? 0).toFixed(2)}`,
+      );
       return 0;
     }
 

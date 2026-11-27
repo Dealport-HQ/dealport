@@ -194,6 +194,90 @@ export const TOOL_SPECS = deepFreeze([
     },
   },
   {
+    name: "lookup_property",
+    paid: true,
+    averyMutation: false,
+    description:
+      "50-state US property and parcel lookup across 160M+ US parcels: returns deed owner of record, tax mailing address, APN, building attributes, zoning, valuation, sale history, and cited county records ($0.03 per parcel; $0.00 on miss or 30-day repeat).",
+    parameters: {
+      type: "object",
+      properties: {
+        address: { type: "string", description: "US street address across any of the 50 states" },
+        city: { type: "string", description: "Optional city when not included in address" },
+        state: { type: "string", description: "Optional two-letter US state code" },
+        zip: { type: "string", description: "Optional 5-digit ZIP code" },
+        apn: { type: "string", description: "Optional county Assessor Parcel Number (APN)" },
+        bbl: { type: "string", description: "Optional 10-digit NYC BBL" },
+        include_permits: { type: "boolean", description: "Include recent building permit history when available" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "resolve_llc_owner",
+    paid: true,
+    averyMutation: false,
+    description:
+      "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal (piercing Registered Agents, CPA/law firms, and parent holding entities) with verified direct phones, emails, and cited public sources ($0.09 strictly on verified contact hit; $0.00 on miss, identity-only hit, or 30-day repeat).",
+    parameters: {
+      type: "object",
+      properties: {
+        llc_name: { type: "string", description: "US LLC, corporation, or holding entity name to unmask" },
+        state: { type: "string", description: "Two-letter US state code, e.g. CA, TX, DE" },
+        city: { type: "string", description: "Optional city of the entity or property" },
+        mailing_address: { type: "string", description: "Optional tax or filing mailing address" },
+        care_of: { type: "string", description: "Optional care-of name from a deed or tax roll" },
+        property_address: { type: "string", description: "Optional US street address to look up and unmask in one call" },
+        company_id: { type: "string", description: "Optional Dealport company UUID" },
+        person: { type: "string", description: "Optional specific principal name to verify" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "find_connection",
+    paid: true,
+    averyMutation: false,
+    description:
+      "Check direct follows, mutual social connections, and shared past employers or schools between your team and a target owner or lead, returning connection strength and a natural one-line intro opener ($0.02 when a warm path is found; $0.00 when none is found or on 30-day repeat).",
+    parameters: {
+      type: "object",
+      required: ["person_name"],
+      properties: {
+        person_name: { type: "string", description: "Full name of the target founder, owner, or executive" },
+        company_name: { type: "string", description: "Target person's company or entity name" },
+        company_domain: { type: "string", description: "Target company's website domain" },
+        x_handle: { type: "string", description: "Target person's X handle if known" },
+        linkedin_url: { type: "string", description: "Target person's LinkedIn profile URL if known" },
+        city: { type: "string", description: "Target person's city" },
+        state: { type: "string", description: "Target person's two-letter US state code" },
+        my_x_handle: { type: "string", description: "Your X handle" },
+        my_linkedin_url: { type: "string", description: "Your LinkedIn profile URL" },
+        my_instagram_handle: { type: "string", description: "Your Instagram handle" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "scan_followers",
+    paid: true,
+    averyMutation: false,
+    description:
+      "Scan 10 to 500 followers on X, Instagram, or TikTok against your buy-box to surface qualified founders, owners, operators, and investors linked to Dealport company Records ($0.15 per 100 sampled followers; $0.00 when zero followers are sampled).",
+    parameters: {
+      type: "object",
+      required: ["platform", "handle"],
+      properties: {
+        platform: { type: "string", enum: ["x", "instagram", "tiktok"], description: "Social platform to scan" },
+        handle: { type: "string", description: "Public account handle to scan, e.g. @handle" },
+        limit: { type: "integer", description: "Followers to sample (10 to 500, default 100)" },
+        icp_prompt: { type: "string", description: "Optional buy-box filter to score and rank leads" },
+        project_id: { type: "string", description: "Optional Dealport Project UUID" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "find_owner",
     paid: true,
     averyMutation: false,
@@ -741,6 +825,14 @@ export async function dispatchToolCall(client, name, args = {}) {
       return client.fetchPages(parsedArgs);
     case "match_company_list":
       return client.matchCompanies(parsedArgs);
+    case "lookup_property":
+      return client.lookupProperty(parsedArgs);
+    case "resolve_llc_owner":
+      return client.resolveLlcOwner(parsedArgs);
+    case "find_connection":
+      return client.findConnection(parsedArgs);
+    case "scan_followers":
+      return client.scanFollowers(parsedArgs);
     case "find_owner":
       return client.findOwner(parsedArgs);
     case "find_contact":

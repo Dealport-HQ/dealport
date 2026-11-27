@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Dealport API (V4)",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a Playbook check or monthly Project watch is $0.05; a verified human owner hit is $0.09; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email Avery sends (up to 150 owners/month self-serve); an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
   },
   "servers": [
@@ -4753,6 +4753,201 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/properties/lookup": {
+      "post": {
+        "tags": [
+          "Companies & Buildings"
+        ],
+        "operationId": "lookupProperty",
+        "summary": "50-state US parcel and deed owner lookup ($0.03 per parcel; $0.00 on miss or 30-day repeat)",
+        "x-price-usd": 0.03,
+        "x-dealport-scope": "read",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "zip": {
+                    "type": "string"
+                  },
+                  "apn": {
+                    "type": "string"
+                  },
+                  "bbl": {
+                    "type": "string"
+                  },
+                  "include_permits": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resolved US parcel and deed owner record."
+          }
+        }
+      }
+    },
+    "/owners/resolve": {
+      "post": {
+        "tags": [
+          "Owners & Research"
+        ],
+        "operationId": "resolveLlcOwner",
+        "summary": "Unmask US LLC, holding entity, or property address to verified human owner phone & email ($0.09 hit / $0.00 miss)",
+        "x-price-usd": 0.09,
+        "x-dealport-scope": "owners",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "llc_name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "type": "string"
+                  },
+                  "mailing_address": {
+                    "type": "string"
+                  },
+                  "care_of": {
+                    "type": "string"
+                  },
+                  "property_address": {
+                    "type": "string"
+                  },
+                  "company_id": {
+                    "type": "string"
+                  },
+                  "person": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Unmasked human principal and verified direct contacts."
+          }
+        }
+      }
+    },
+    "/connections": {
+      "get": {
+        "tags": [
+          "Owners & Research"
+        ],
+        "operationId": "getConnections",
+        "summary": "Read saved workspace social handles and recent warm connection paths ($0.00)",
+        "x-price-usd": 0,
+        "x-dealport-scope": "read",
+        "responses": {
+          "200": {
+            "description": "Workspace social handles and recent warm connection checks."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Owners & Research"
+        ],
+        "operationId": "findConnection",
+        "summary": "Check warm social/career paths to a target person ($0.02 on hit; $0.00 on none) or save social profile ($0.00)",
+        "x-price-usd": 0.02,
+        "x-dealport-scope": "owners",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Warm connection path strength and intro opener."
+          }
+        }
+      }
+    },
+    "/followers/scan": {
+      "post": {
+        "tags": [
+          "Owners & Research"
+        ],
+        "operationId": "scanFollowers",
+        "summary": "Scan 10 to 500 X, Instagram, or TikTok followers for qualified leads ($0.15 per 100 sampled)",
+        "x-price-usd": 0.15,
+        "x-dealport-scope": "read",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "platform",
+                  "handle"
+                ],
+                "properties": {
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "x",
+                      "instagram",
+                      "tiktok"
+                    ]
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 500
+                  },
+                  "icp_prompt": {
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scored follower leads matched against Dealport company Records."
           }
         }
       }

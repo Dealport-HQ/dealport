@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const VERSION = "0.1.4";
+export const VERSION = "0.1.5";
 export const DEFAULT_BASE_URL = "https://app.dealport.com";
 export const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -664,6 +664,13 @@ export class Dealport {
   }
 
   findOwner(companyIdOrInput, options = {}) {
+    if (companyIdOrInput && typeof companyIdOrInput === "object" && !companyIdOrInput.companyId && !companyIdOrInput.company_id) {
+      const llcName = companyIdOrInput.llcName ?? companyIdOrInput.llc_name ?? companyIdOrInput.entityName ?? companyIdOrInput.entity_name;
+      const propertyAddress = companyIdOrInput.propertyAddress ?? companyIdOrInput.property_address ?? companyIdOrInput.address;
+      if (llcName || propertyAddress) {
+        return this.resolveLlcOwner(companyIdOrInput);
+      }
+    }
     const companyId =
       typeof companyIdOrInput === "string"
         ? companyIdOrInput
@@ -671,13 +678,133 @@ export class Dealport {
     const person =
       typeof companyIdOrInput === "string" ? options?.person : (companyIdOrInput?.person ?? options?.person);
     if (!companyId || typeof companyId !== "string") {
-      throw new DealportError({ status: 400, code: "bad_request", message: "companyId is required." });
+      throw new DealportError({ status: 400, code: "bad_request", message: "companyId, llcName, or propertyAddress is required." });
     }
     return this.request("/api/v1/owners", {
       method: "POST",
       body: {
         company_id: companyId.trim(),
         ...(person ? { person: String(person) } : {}),
+      },
+    });
+  }
+
+  lookupProperty(addressOrInput, options = {}) {
+    const opts = typeof addressOrInput === "string" ? { address: addressOrInput, ...options } : (addressOrInput ?? {});
+    const address = opts.address;
+    const bbl = opts.bbl;
+    if ((!address || typeof address !== "string" || !address.trim()) && (!bbl || typeof bbl !== "string" || !bbl.trim())) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "address or bbl is required." });
+    }
+    return this.request("/api/v1/properties/lookup", {
+      method: "POST",
+      body: {
+        ...(address ? { address: String(address).trim() } : {}),
+        ...(opts.city ? { city: String(opts.city).trim() } : {}),
+        ...(opts.state ? { state: String(opts.state).trim() } : {}),
+        ...(opts.zip ? { zip: String(opts.zip).trim() } : {}),
+        ...(opts.apn ? { apn: String(opts.apn).trim() } : {}),
+        ...(bbl ? { bbl: String(bbl).trim() } : {}),
+        ...(opts.includePermits || opts.include_permits ? { include_permits: true } : {}),
+      },
+    });
+  }
+
+  resolveLlcOwner(llcOrInput, options = {}) {
+    const opts = typeof llcOrInput === "string" ? { llcName: llcOrInput, ...options } : (llcOrInput ?? {});
+    const llcName = opts.llcName ?? opts.llc_name ?? opts.entityName ?? opts.entity_name;
+    const propertyAddress = opts.propertyAddress ?? opts.property_address ?? opts.address;
+    const companyId = opts.companyId ?? opts.company_id;
+    if (!llcName && !propertyAddress && !companyId) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "llcName, propertyAddress, or companyId is required." });
+    }
+    const mailingAddress = opts.mailingAddress ?? opts.mailing_address;
+    const careOf = opts.careOf ?? opts.care_of;
+    return this.request("/api/v1/owners/resolve", {
+      method: "POST",
+      body: {
+        ...(llcName ? { llc_name: String(llcName).trim() } : {}),
+        ...(opts.state ? { state: String(opts.state).trim() } : {}),
+        ...(opts.city ? { city: String(opts.city).trim() } : {}),
+        ...(mailingAddress ? { mailing_address: String(mailingAddress).trim() } : {}),
+        ...(careOf ? { care_of: String(careOf).trim() } : {}),
+        ...(propertyAddress ? { property_address: String(propertyAddress).trim() } : {}),
+        ...(companyId ? { company_id: String(companyId).trim() } : {}),
+        ...(opts.person ? { person: String(opts.person).trim() } : {}),
+      },
+    });
+  }
+
+  getConnections(params = {}) {
+    const qs = new URLSearchParams();
+    if (params.limit != null) qs.set("limit", String(params.limit));
+    return this.request(`/api/v1/connections${qs.toString() ? `?${qs.toString()}` : ""}`);
+  }
+
+  saveSocialProfile(input = {}) {
+    return this.request("/api/v1/connections", {
+      method: "POST",
+      body: {
+        action: "save_profile",
+        ...(input.xHandle !== undefined || input.x_handle !== undefined ? { x_handle: input.xHandle ?? input.x_handle } : {}),
+        ...(input.linkedinUrl !== undefined || input.linkedin_url !== undefined ? { linkedin_url: input.linkedinUrl ?? input.linkedin_url } : {}),
+        ...(input.instagramHandle !== undefined || input.instagram_handle !== undefined ? { instagram_handle: input.instagramHandle ?? input.instagram_handle } : {}),
+        ...(input.tiktokHandle !== undefined || input.tiktok_handle !== undefined ? { tiktok_handle: input.tiktokHandle ?? input.tiktok_handle } : {}),
+      },
+    });
+  }
+
+  findConnection(personOrInput, options = {}) {
+    const opts = typeof personOrInput === "string" ? { personName: personOrInput, ...options } : (personOrInput ?? {});
+    const targetObj = opts.target && typeof opts.target === "object" ? opts.target : opts;
+    const personName = targetObj.personName ?? targetObj.person_name ?? targetObj.person;
+    if (!personName || typeof personName !== "string" || !personName.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "personName is required." });
+    }
+    const originObj = opts.origin && typeof opts.origin === "object" ? opts.origin : null;
+    const myX = originObj?.xHandle ?? originObj?.x_handle ?? opts.myXHandle ?? opts.my_x_handle;
+    const myLi = originObj?.linkedinUrl ?? originObj?.linkedin_url ?? opts.myLinkedinUrl ?? opts.my_linkedin_url;
+    const myIg = originObj?.instagramHandle ?? originObj?.instagram_handle ?? opts.myInstagramHandle ?? opts.my_instagram_handle;
+    return this.request("/api/v1/connections", {
+      method: "POST",
+      body: {
+        ...(myX || myLi || myIg
+          ? {
+              origin: {
+                ...(myX ? { x_handle: String(myX) } : {}),
+                ...(myLi ? { linkedin_url: String(myLi) } : {}),
+                ...(myIg ? { instagram_handle: String(myIg) } : {}),
+              },
+            }
+          : {}),
+        target: {
+          person_name: String(personName).trim(),
+          ...(targetObj.companyName || targetObj.company_name ? { company_name: String(targetObj.companyName ?? targetObj.company_name) } : {}),
+          ...(targetObj.companyDomain || targetObj.company_domain ? { company_domain: String(targetObj.companyDomain ?? targetObj.company_domain) } : {}),
+          ...(targetObj.xHandle || targetObj.x_handle ? { x_handle: String(targetObj.xHandle ?? targetObj.x_handle) } : {}),
+          ...(targetObj.linkedinUrl || targetObj.linkedin_url ? { linkedin_url: String(targetObj.linkedinUrl ?? targetObj.linkedin_url) } : {}),
+          ...(targetObj.city ? { city: String(targetObj.city) } : {}),
+          ...(targetObj.state ? { state: String(targetObj.state) } : {}),
+        },
+      },
+    });
+  }
+
+  scanFollowers(handleOrInput, options = {}) {
+    const opts = typeof handleOrInput === "string" ? { handle: handleOrInput, ...options } : (handleOrInput ?? {});
+    if (!opts.handle || typeof opts.handle !== "string" || !opts.handle.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "handle is required." });
+    }
+    const icpPrompt = opts.icpPrompt ?? opts.icp_prompt ?? opts.icp;
+    const projectId = opts.projectId ?? opts.project_id;
+    return this.request("/api/v1/followers/scan", {
+      method: "POST",
+      body: {
+        platform: opts.platform ? String(opts.platform).trim().toLowerCase() : "x",
+        handle: opts.handle.trim(),
+        ...(opts.limit != null ? { limit: Number(opts.limit) } : {}),
+        ...(icpPrompt ? { icp_prompt: String(icpPrompt) } : {}),
+        ...(projectId ? { project_id: String(projectId) } : {}),
       },
     });
   }

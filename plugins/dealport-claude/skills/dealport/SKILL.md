@@ -28,7 +28,10 @@ New accounts start with a **$5.00 free balance** on pay-as-you-go billing (no su
 | `search_companies` / `search_buildings` / `get_record` | Search US private companies or NYC buildings, or open one full cited Record (`UUID` or `BBL`) | `$0.01` / fresh Record |
 | `fetch_company_pages` | Read clean company website Markdown | `$0.00` cached / `$0.01` live |
 | `watch_companies` / `run_project` / `research_building_owners` | Monitor companies monthly in a Project, run Playbook checks (`project_run_status` polls at `$0.00`), or resolve NYC building owners | `$0.05` |
-| `find_owner` / `find_contact` | Resolve a company's verified human principal and direct phone & email (`$0.00` on miss) | `$0.09` / verified hit |
+| `lookup_property` | 50-state US parcel, deed owner, APN, zoning, and valuation lookup (`$0.00` on miss or 30-day repeat) | `$0.03` / parcel |
+| `find_owner` / `find_contact` / `resolve_llc_owner` | Resolve a company, US LLC, or property owner's verified human principal and direct phone & email (`$0.00` on miss) | `$0.09` / verified hit |
+| `find_connection` | Check direct follows, mutual connections, and shared career or school paths (`$0.00` when none found) | `$0.02` / warm path |
+| `scan_followers` | Scan 10 to 500 followers on X, Instagram, or TikTok for qualified buyer-fit leads (`$0.00` when 0 sampled) | `$0.15` / 100 sampled |
 | `research_company` / `get_research` | Start deep cited company investigation (`get_research` polls at `$0.00`) | `$0.50` |
 | `avery_status` | Read active outreach conversations and pending Warm Yes introductions | `$0.00` |
 | `avery_reach_out` | Request outreach by Avery (Dealport's AI outreach specialist, up to 150 owners/month self-serve) | `$0.02` / email |

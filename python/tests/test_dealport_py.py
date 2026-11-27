@@ -502,10 +502,10 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
         base_url = self.api["base_url"]
         dp = Dealport("dp_live_py_sdk", base_url=base_url)
 
-        self.assertEqual(__version__, "0.1.4")
-        self.assertEqual(CLI_VERSION, "0.1.4")
+        self.assertEqual(__version__, "0.1.5")
+        self.assertEqual(CLI_VERSION, "0.1.5")
         self.assertIs(dp.health()["ok"], True)
-        self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.4")
+        self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.5")
         bal = dp.balance()["data"]
         self.assertEqual(bal["available_usd"], 4.75)
         self.assertEqual(bal["action_rates_usd"]["owner_hit"], 0.09)
@@ -662,7 +662,7 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
 
         ver_out: list[str] = []
         self.assertEqual(run_cli(["--version"], env={}, stdout=ver_out.append), 0)
-        self.assertEqual(ver_out, ["0.1.4"])
+        self.assertEqual(ver_out, ["0.1.5"])
 
         pb_out: list[str] = []
         self.assertEqual(run_cli(["playbooks", "list"], env=env, stdout=pb_out.append), 0)

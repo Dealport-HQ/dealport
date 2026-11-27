@@ -41,7 +41,7 @@ Dealport holds cited **Records** on 28M+ US private companies, the commercial bu
 | Search row or full cited `Record` (company or building) | `search_companies`, `search_buildings`, `get_record` | `$0.01` |
 | Website Markdown reader | `fetch_company_pages` / `pages` | `$0.00` cached / `$0.01` live |
 | Monthly company monitoring in a `Project`, Playbook check, or NYC building owner lookup | `watch_companies`, `run_project`, `research_building_owners` | `$0.05` |
-| Verified human company owner / contact phone & email hit (`$0.00` on miss or 30-day repeat) | `find_owner`, `find_contact` | `$0.09` |
+| Verified human company owner / contact phone & email hit (`$0.00` on miss or 30-day repeat) | `find_owner`, `find_contact`, `resolve_llc_owner` (plus `$0.03` 50-state `lookup_property`, `$0.02` `find_connection`, and `$0.15`/100 `scan_followers`) | `$0.09` |
 | Deep cited company investigation (`$0.00` polling) | `research_company`, `get_research` | `$0.50` |
 | Outreach by Avery (up to 150 owners/month self-serve) | `avery_reach_out` / `avery reach-out --yes` | `$0.02` / email |
 | Accepted double-opt-in Warm Yes owner introduction | `avery_accept_intro` / `avery accept-intro --yes` | `$25.00` |
