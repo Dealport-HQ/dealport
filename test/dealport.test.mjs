@@ -10,12 +10,18 @@ import { promisify } from "node:util";
 
 import { parseCliArgs, parseCustomFieldFlags, runCli } from "../src/cli.mjs";
 import {
+  anthropicTools,
   clearStoredCredentials,
   Dealport,
   DealportError,
+  dispatchToolCall,
   getCredentialsPath,
   MCP_SERVER_URL,
+  openaiTools,
   readStoredCredentials,
+  TOOL_SPECS,
+  toolDefinitions,
+  vercelAiTools,
   VERSION,
   writeStoredCredentials,
 } from "../src/index.mjs";
@@ -205,6 +211,18 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
             },
           ],
           next_cursor: null,
+        });
+      }
+
+      if (url.pathname === "/api/v1/buildings/owners" && req.method === "POST") {
+        const quotedOnly = parsedBody?.confirm_max_usd === undefined;
+        return send(quotedOnly ? 200 : 202, {
+          data: {
+            bbl_count: parsedBody?.bbls?.length ?? 0,
+            quoted_only: quotedOnly,
+            total_usd: 0.05,
+            cost_usd: quotedOnly ? 0 : 0.05,
+          },
         });
       }
 
@@ -1259,6 +1277,113 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal((await dp.projects.run(SAMPLE_UUID_2, { count: 4 })).data.quoted_only, true);
     assert.equal((await dp.projects.run(SAMPLE_UUID_2, { count: 4, confirmMaxUsd: 0.2 })).data.batch_id, "batch_oh_001");
     assert.equal((await dp.projects.runStatus(SAMPLE_UUID_2, "batch_oh_001")).data.qualified_count, 4);
+  });
+
+  it("supports JS/TS AI framework tool adapters via dealport/tools (OpenAI, Anthropic, Vercel AI SDK & dispatchToolCall)", async () => {
+    const toolsMod = await import("dealport/tools");
+    assert.equal(toolsMod.openaiTools, openaiTools);
+    assert.equal(toolsMod.anthropicTools, anthropicTools);
+    assert.equal(toolsMod.vercelAiTools, vercelAiTools);
+    assert.equal(toolsMod.toolDefinitions, toolDefinitions);
+    assert.equal(toolsMod.dispatchToolCall, dispatchToolCall);
+    assert.equal(toolsMod.TOOL_SPECS, TOOL_SPECS);
+    assert.equal(Object.isFrozen(TOOL_SPECS), true);
+
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
+    assert.deepEqual(pkg.exports["./tools"], {
+      types: "./src/tools.d.ts",
+      default: "./src/tools.mjs",
+    });
+    assert.equal(existsSync(join(REPO_ROOT, "src", "tools.d.ts")), true);
+
+    // OpenAI Chat Completions & Responses formats + safety defaults
+    const oaChat = openaiTools();
+    const oaNames = new Set(oaChat.map((t) => t.function.name));
+    assert.equal(oaNames.has("preview_companies"), true);
+    assert.equal(oaNames.has("find_owner"), true);
+    assert.equal(oaNames.has("research_building_owners"), true);
+    assert.equal(oaNames.has("get_record_evidence"), true);
+    assert.equal(oaNames.has("avery_status"), true);
+    assert.equal(oaNames.has("avery_reach_out"), false);
+    assert.equal(oaNames.has("avery_accept_intro"), false);
+
+    const oaResponsesStrict = openaiTools({
+      format: "responses",
+      strict: true,
+      includeAveryMutations: true,
+    });
+    const reachOutResp = oaResponsesStrict.find((t) => t.name === "avery_reach_out");
+    assert.ok(reachOutResp);
+    assert.equal(reachOutResp.type, "function");
+    assert.equal(reachOutResp.strict, true);
+    assert.equal(reachOutResp.parameters.type, "object");
+
+    const oaFreeOnly = openaiTools({ includePaid: false });
+    const freeNames = new Set(oaFreeOnly.map((t) => t.function.name));
+    assert.equal(freeNames.has("preview_companies"), true);
+    assert.equal(freeNames.has("annotate_companies"), true);
+    assert.equal(freeNames.has("list_playbooks"), true);
+    assert.equal(freeNames.has("search_companies"), false);
+    assert.equal(freeNames.has("find_owner"), false);
+
+    // Anthropic Messages API input_schema format
+    const claudeDefs = anthropicTools();
+    assert.ok(claudeDefs.length >= 25);
+    assert.ok(claudeDefs.every((t) => t.input_schema && t.input_schema.type === "object"));
+
+    // Mutating returned schemas must not mutate frozen TOOL_SPECS
+    claudeDefs[0].input_schema.properties.__mutated = { type: "string" };
+    assert.equal(TOOL_SPECS[0].parameters.properties.__mutated, undefined);
+
+    // Execute tools via dispatchToolCall, toolDefinitions, and vercelAiTools
+    const dp = new Dealport({ apiKey: "dp_live_tools_js", baseUrl });
+
+    const prevRes = await dispatchToolCall(dp, "preview_companies", '{"state":"OH","independent":true}');
+    assert.equal(prevRes.matching_count, 1420);
+
+    const recRes = await dispatchToolCall(dp, "get_record", { record_id: SAMPLE_UUID_1 });
+    assert.equal(recRes.data.id, SAMPLE_UUID_1);
+
+    const evRes = await dispatchToolCall(dp, "get_record_evidence", { record_id: SAMPLE_UUID_1 });
+    assert.equal(evRes.data.evidence.length, 1);
+
+    const bldgQuote = await dispatchToolCall(dp, "research_building_owners", { bbls: ["3012340056"] });
+    assert.equal(bldgQuote.data.quoted_only, true);
+    const bldgRun = await dispatchToolCall(dp, "research_building_owners", {
+      bbls: ["3012340056"],
+      confirm_max_usd: 0.05,
+    });
+    assert.equal(bldgRun.data.quoted_only, false);
+
+    const defs = toolDefinitions(dp);
+    assert.equal(defs.preview_companies.paid, false);
+    assert.equal(defs.find_owner.paid, true);
+    const ownerHit = await defs.find_owner.execute({ company_id: SAMPLE_UUID_1, person: "Martin Kowalski" });
+    assert.equal(ownerHit.cost_usd, 0.09);
+
+    // Vercel AI SDK jsonSchema() + tool() wrapper compatibility
+    let schemaWrapCount = 0;
+    let toolWrapCount = 0;
+    const wrappedAiTools = vercelAiTools(dp, {
+      includePaid: false,
+      jsonSchema: (s) => {
+        schemaWrapCount += 1;
+        return { jsonSchema: s };
+      },
+      tool: (entry) => {
+        toolWrapCount += 1;
+        return { ...entry, wrapped: true };
+      },
+    });
+    assert.ok(schemaWrapCount > 0);
+    assert.equal(schemaWrapCount, toolWrapCount);
+    assert.equal(wrappedAiTools.preview_companies.wrapped, true);
+    assert.equal(wrappedAiTools.preview_companies.inputSchema.jsonSchema.type, "object");
+    assert.equal(wrappedAiTools.find_owner, undefined);
+    const aiBalance = await wrappedAiTools.balance.execute();
+    assert.equal(aiBalance.data.available_usd, 4.75);
+
+    await assert.rejects(() => dispatchToolCall(dp, "nonexistent_tool", {}), /Unknown Dealport tool/);
   });
 
   it("validates version lockstep, multi-host plugin marketplaces, DSH bundle, Agent Skills, and OpenAPI 3.1 manifests", async () => {

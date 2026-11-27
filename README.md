@@ -162,6 +162,30 @@ Runnable end-to-end scripts live in [`examples/`](./examples):
 - [`examples/02-match-csv-and-find-owners.mjs`](./examples/02-match-csv-and-find-owners.mjs)
 - [`examples/03-commercial-building-owners.mjs`](./examples/03-commercial-building-owners.mjs)
 
+### JS / TS AI Agent Framework Tool Adapters (`dealport/tools`)
+
+Zero-dependency JSON-schema tool definitions and `execute` maps for OpenAI Responses / Chat Completions / Agents SDK, Anthropic Messages API, Vercel AI SDK (`jsonSchema()`), Mastra, LangChain.js, and custom agent loops:
+
+```ts
+import { Dealport } from "dealport";
+import { anthropicTools, dispatchToolCall, openaiTools, vercelAiTools } from "dealport/tools";
+
+const dp = new Dealport();
+
+// OpenAI Chat Completions / Agents SDK & Responses API
+const oaTools = openaiTools(); // or openaiTools({ format: "responses" })
+
+// Anthropic Messages API input_schema definitions
+const claudeTools = anthropicTools();
+
+// Vercel AI SDK, Mastra & LangChain.js (optional { jsonSchema, tool } wrappers from "ai")
+const aiTools = vercelAiTools(dp);
+const preview = await aiTools.preview_companies.execute({ state: "OH", independent: true });
+
+// Direct dispatcher for raw LLM tool_call payloads (JSON string or object)
+const owner = await dispatchToolCall(dp, "find_owner", '{"company_id":"..."}');
+```
+
 ---
 
 ## Python SDK & Agent Tool Adapters (`python/`)

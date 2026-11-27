@@ -686,6 +686,28 @@ export declare class Dealport {
   previewCompanies(filters?: CompanySearchFilters): Promise<PreviewCompaniesResponse>;
   searchCompanies(filters?: CompanySearchFilters): Promise<SearchCompaniesResponse>;
   searchBuildings(params: BuildingSearchParams): Promise<SearchBuildingsResponse>;
+  researchBuildingOwners(
+    bblsOrInput:
+      | string
+      | string[]
+      | {
+          bbls: string | string[];
+          projectId?: string;
+          project_id?: string;
+          projectName?: string;
+          project_name?: string;
+          confirmMaxUsd?: number;
+          confirm_max_usd?: number;
+        },
+    options?: {
+      projectId?: string;
+      project_id?: string;
+      projectName?: string;
+      project_name?: string;
+      confirmMaxUsd?: number;
+      confirm_max_usd?: number;
+    },
+  ): Promise<{ data: Record<string, unknown> }>;
   getRecord(id: string): Promise<GetRecordResponse>;
   getRecordEvidence(id: string): Promise<{ data: EvidenceSnapshot }>;
   fetchPages(input: string | string[] | FetchPagesInput): Promise<FetchPagesResponse>;
@@ -747,3 +769,25 @@ export declare class Dealport {
     project_id?: string;
   }): Promise<{ data: Record<string, unknown> }>;
 }
+
+export {
+  TOOL_SPECS,
+  anthropicTools,
+  dispatchToolCall,
+  openaiTools,
+  toolDefinitions,
+  vercelAiTools,
+} from "./tools.js";
+export type {
+  AnthropicToolDefinition,
+  DealportToolDefinition,
+  DealportToolSpec,
+  OpenAiChatFunctionTool,
+  OpenAiResponsesFunctionTool,
+  OpenAiToolDefinition,
+  OpenAiToolOptions,
+  ToolJsonSchema,
+  ToolSelectionOptions,
+  VercelAiToolEntry,
+  VercelAiToolsOptions,
+} from "./tools.js";

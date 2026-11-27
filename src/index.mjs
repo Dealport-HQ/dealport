@@ -575,6 +575,35 @@ export class Dealport {
     return this.request(`/api/v1/buildings?${qs.toString()}`);
   }
 
+  researchBuildingOwners(bblsOrInput, options = {}) {
+    const isInputObj =
+      bblsOrInput !== null && typeof bblsOrInput === "object" && !Array.isArray(bblsOrInput);
+    const rawBbls = isInputObj ? bblsOrInput.bbls : bblsOrInput;
+    const bbls = cleanCsvList(rawBbls) ?? [];
+    if (bbls.length === 0) {
+      throw new DealportError({
+        status: 400,
+        code: "bad_request",
+        message: "At least one 10-digit NYC BBL is required.",
+      });
+    }
+    const opts = isInputObj ? bblsOrInput : (options ?? {});
+    const projectId = opts.projectId ?? opts.project_id;
+    const projectName = opts.projectName ?? opts.project_name ?? opts.project;
+    const confirmMaxUsd = opts.confirmMaxUsd ?? opts.confirm_max_usd;
+    return this.request("/api/v1/buildings/owners", {
+      method: "POST",
+      body: {
+        bbls,
+        ...(projectId ? { project_id: String(projectId) } : {}),
+        ...(projectName ? { project_name: String(projectName) } : {}),
+        ...(confirmMaxUsd !== undefined && confirmMaxUsd !== null
+          ? { confirm_max_usd: Number(confirmMaxUsd) }
+          : {}),
+      },
+    });
+  }
+
   getRecord(id) {
     if (!id || typeof id !== "string" || !id.trim()) {
       throw new DealportError({ status: 400, code: "bad_request", message: "Record id is required." });
@@ -1058,3 +1087,12 @@ export class Dealport {
     return this.request(`/api/v1/watch${qs.toString() ? `?${qs.toString()}` : ""}`);
   }
 }
+
+export {
+  TOOL_SPECS,
+  anthropicTools,
+  dispatchToolCall,
+  openaiTools,
+  toolDefinitions,
+  vercelAiTools,
+} from "./tools.mjs";
