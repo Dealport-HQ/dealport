@@ -1,5 +1,6 @@
 # Dealport
 
+[![Dealport-HQ/dealport MCP server](https://glama.ai/mcp/servers/Dealport-HQ/dealport/badges/score.svg)](https://glama.ai/mcp/servers/Dealport-HQ/dealport)
 [![Dealport MCP connector](https://glama.ai/mcp/connectors/com.dealport/dealport/badges/score.svg)](https://glama.ai/mcp/connectors/com.dealport/dealport)
 [![Dealport on mcptry](https://mcptry.com/badge/com.dealport/dealport)](https://mcptry.com/servers/com.dealport/dealport)
 
