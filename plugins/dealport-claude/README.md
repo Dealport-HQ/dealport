@@ -2,6 +2,12 @@
 
 This plugin connects Claude to Dealport, the SMB knowledge layer for agents and humans: cited Records on 28M+ US private companies, the commercial buildings they own, and the human principals behind them, backed by primary public filings. You sign in with OAuth, so you never paste an API key into Claude.
 
+## Install
+
+```text
+/plugin install dealport --marketplace Dealport-HQ/dealport
+```
+
 ## What it contains
 
 - One skill, `skills/dealport/SKILL.md`: how Claude sizes markets for `$0.00`, checks your balance, agrees on a task budget before paid lookups, saves ranked Projects, and waits for your explicit approval before outreach or destructive changes.

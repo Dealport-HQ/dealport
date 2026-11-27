@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.3
+version: 0.1.4
 ---
 
 This plugin ships Dealport's remote MCP server (`https://app.dealport.com/api/mcp`, OAuth sign-in). If you cannot see Dealport's MCP tools yet, or a tool answers that authentication is required, the human connects Dealport in the app's MCP settings (in Claude Code: `/mcp`, pick `dealport`, Authenticate). Do not install the CLI for this when MCP is available.

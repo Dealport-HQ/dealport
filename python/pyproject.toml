@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dealport"
-version = "0.1.3"
+version = "0.1.4"
 description = "Official Dealport Python SDK, CLI, and AI agent tool adapters: the SMB knowledge layer for agents and humans."
 readme = "README.md"
 requires-python = ">=3.10"
