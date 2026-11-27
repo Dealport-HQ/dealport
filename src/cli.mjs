@@ -10,12 +10,12 @@ import {
   getCredentialsPath,
   LLMS_TXT_URL,
   MCP_SERVER_URL,
+  normalizeCompanyFilters,
   readStoredCredentials,
   resolveApiKey,
+  VERSION,
   writeStoredCredentials,
 } from "./index.mjs";
-
-const VERSION = "0.1.2";
 
 function appendFlag(flags, key, value) {
   const existing = flags[key];
@@ -125,13 +125,14 @@ Owners, Research, Projects & Avery:
   research <company_id_or_id> [--poll]     Run deep cited company research ($0.50; $0.00 poll/30d repeat)
   annotate --company <uuid> [--score N]    Save 0-100 score, verdict & rationale to a Project ($0.00)
   annotations [--verdict priority]         Query saved scores & rationales ($0.00)
-  projects [list | leads <project_id>]     List workspace Projects or inspect ranked leads ($0.00)
+  playbooks [list | get <id> | save]       Inspect or author workspace Playbooks ($0.00)
+  projects [list | leads | create | source | run | run-status] Manage & run workspace Projects ($0.00 / $0.05 check)
   watch <id1,id2,...> [--project "Name"]   Monitor companies in a Project ($0.05/company/month)
   diff [--days 7] [--project-id <uuid>]    Read weekly cited changes on watched companies ($0.00)
   webhooks [list | create | test | delete] Manage signed Project change webhooks ($0.00)
   blocklist [list | add <d1,d2> | remove]  Manage NDA, portfolio & CRM exclusions ($0.00)
   flags [list | create | resolve]          Inspect or submit fact curation flags ($0.00)
-  avery [status | reach-out | accept-intro] Inspect Avery status ($0.00), queue outreach ($0.02/email, --yes),
+  avery [status | reach-out | accept-intro] Inspect Avery status ($0.00), queue outreach ($0.02/email, up to 150 owners/mo, --yes),
                                            or accept a Warm Yes intro ($25.00, --yes)
 
 Company Filters (for preview & search):
@@ -165,6 +166,55 @@ Global Flags:
   --api-url <url>       Override Dealport base URL (default: ${DEFAULT_BASE_URL})
   --json                Print raw JSON output
   --yes                 Confirm paid Avery actions (reach-out, accept-intro)`;
+
+function parseFiniteCliNumber(raw, flagLabel, opts = {}) {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string" || raw.trim() === "") {
+    throw new Error(`Invalid --${flagLabel}: expected a number`);
+  }
+  const n = Number(raw.trim());
+  if (!Number.isFinite(n) || (opts.integer && !Number.isInteger(n))) {
+    throw new Error(`Invalid --${flagLabel} "${raw}": expected ${opts.integer ? "an integer" : "a plain number"}`);
+  }
+  if (opts.min !== undefined && n < opts.min) {
+    throw new Error(`Invalid --${flagLabel} "${raw}": must be at least ${opts.min}`);
+  }
+  if (opts.max !== undefined && n > opts.max) {
+    throw new Error(`Invalid --${flagLabel} "${raw}": must be at most ${opts.max}`);
+  }
+  return n;
+}
+
+function parseMonthlyBudgetFlag(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === "null") return null;
+  return parseFiniteCliNumber(raw, "monthly-budget-usd", { min: 0, max: 1_000_000 });
+}
+
+function parseJsonObjectFlags(flags, keys, label) {
+  const out = [];
+  for (const key of keys) {
+    const raw = flags[key];
+    if (raw === undefined || typeof raw === "boolean") continue;
+    const list = Array.isArray(raw) ? raw : [raw];
+    for (const item of list) {
+      const parsed = JSON.parse(item);
+      if (Array.isArray(parsed)) {
+        for (const elem of parsed) {
+          if (!elem || typeof elem !== "object" || Array.isArray(elem)) {
+            throw new Error(`Invalid --${label}: expected JSON object or array of objects`);
+          }
+          out.push(elem);
+        }
+      } else if (parsed && typeof parsed === "object") {
+        out.push(parsed);
+      } else {
+        throw new Error(`Invalid --${label}: expected JSON object`);
+      }
+    }
+  }
+  return out;
+}
 
 function extractCompanyFiltersFromFlags(flags) {
   return {
@@ -521,7 +571,7 @@ export async function runCli(argv, options = {}) {
     ).trim();
     if (!candidateKey) {
       io.stderr(
-        "Provide an API key with `npx dealport login --key dp_live_...` (create one at https://app.dealport.com/settings/api).",
+        "Provide an API key with `npx dealport login --key dp_live_...` (create one in Connect your AI -> API keys at https://app.dealport.com/connect?tab=keys).",
       );
       return 1;
     }
@@ -1087,8 +1137,147 @@ export async function runCli(argv, options = {}) {
       return 0;
     }
 
-    if (cmd === "projects") {
+    if (cmd === "playbooks" || cmd === "playbook") {
       const sub = positional[1] ?? "list";
+      if (sub === "list" || sub === "get" || sub === "inspect") {
+        const playbookId =
+          sub === "get" || sub === "inspect"
+            ? (typeof flags["playbook-id"] === "string" ? flags["playbook-id"] : positional[2])
+            : typeof flags["playbook-id"] === "string"
+              ? flags["playbook-id"]
+              : undefined;
+        if ((sub === "get" || sub === "inspect") && !playbookId) {
+          io.stderr("Usage: dealport playbooks get <template_key_or_solution_version_id>");
+          return 1;
+        }
+        const res =
+          sub === "get" || sub === "inspect"
+            ? await client.getPlaybook(playbookId)
+            : await client.listPlaybooks(playbookId ? { playbookId } : {});
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        const lib = Array.isArray(d.library_playbooks) ? d.library_playbooks : [];
+        const custom = Array.isArray(d.workspace_playbooks) ? d.workspace_playbooks : [];
+        if (d.playbook && typeof d.playbook === "object") {
+          const pb = d.playbook;
+          io.stdout(
+            `Playbook: ${pb.name ?? pb.title ?? playbookId} (${pb.solution_version_id ?? pb.template_key ?? playbookId}) ($0.00)`,
+          );
+          return 0;
+        }
+        const lines = [
+          `Library Playbooks: ${lib.length} · Workspace Playbooks: ${custom.length} ($0.00)`,
+          ...custom.slice(0, 15).map(
+            (p) =>
+              `  - [workspace] ${p.name ?? "Playbook"} v${p.version_number ?? 1} (${p.solution_version_id ?? ""})` +
+              (p.change_note ? ` - ${p.change_note}` : ""),
+          ),
+          ...lib.slice(0, 15).map(
+            (p) => `  - [library] ${p.template_key ?? ""}: ${p.title ?? ""} (${p.kind ?? ""})`,
+          ),
+        ];
+        io.stdout(lines.join("\n"));
+        return 0;
+      }
+
+      if (sub === "save" || sub === "create" || sub === "update") {
+        let rules;
+        let rankingFactors;
+        let fields;
+        let fieldChecks;
+        try {
+          rules = parseJsonObjectFlags(flags, ["rule-json", "rules-json"], "rule-json");
+          rankingFactors = parseJsonObjectFlags(flags, ["factor-json", "factors-json"], "factor-json");
+          fields = parseJsonObjectFlags(flags, ["field-json", "fields-json"], "field-json");
+          fieldChecks = parseJsonObjectFlags(flags, ["check-json", "checks-json"], "check-json");
+        } catch (err) {
+          io.stderr(err instanceof Error ? err.message : "Invalid JSON flag");
+          return 1;
+        }
+        const templateKey =
+          typeof flags["template-key"] === "string"
+            ? flags["template-key"]
+            : typeof flags.template === "string"
+              ? flags.template
+              : undefined;
+        const versionId =
+          typeof flags["solution-version-id"] === "string"
+            ? flags["solution-version-id"]
+            : typeof flags.version === "string"
+              ? flags.version
+              : undefined;
+        const changeNote =
+          typeof flags["change-note"] === "string"
+            ? flags["change-note"]
+            : typeof flags.note === "string"
+              ? flags.note
+              : undefined;
+        const applyProjectId =
+          typeof flags["apply-to-project-id"] === "string"
+            ? flags["apply-to-project-id"]
+            : typeof flags["apply-project"] === "string"
+              ? flags["apply-project"]
+              : undefined;
+
+        const res = await client.savePlaybook({
+          ...(typeof flags.name === "string" ? { name: flags.name } : {}),
+          ...(typeof flags.purpose === "string" ? { purpose: flags.purpose } : {}),
+          ...(templateKey ? { templateKey } : {}),
+          ...(versionId ? { solutionVersionId: versionId } : {}),
+          ...(rules.length ? { rules } : {}),
+          ...(rankingFactors.length ? { rankingFactors } : {}),
+          ...(fields.length ? { fields } : {}),
+          ...(fieldChecks.length ? { fieldChecks } : {}),
+          ...(changeNote ? { changeNote } : {}),
+          ...(applyProjectId ? { applyToProjectId: applyProjectId } : {}),
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        io.stdout(
+          `Saved Playbook "${d.name ?? flags.name ?? ""}" v${d.version_number ?? 1} (${d.solution_version_id ?? ""})` +
+            (d.applied_project_id ? ` · Applied to Project ${d.applied_project_id}` : "") +
+            " ($0.00)",
+        );
+        return 0;
+      }
+
+      io.stderr(
+        'Usage: dealport playbooks [list | get <id> | save --name "..." [--template <key>] [--version <uuid>] [--rule-json \'{...}\'] [--factor-json \'{...}\'] [--field-json \'{...}\'] [--check-json \'{...}\'] [--note "..."] [--apply-project <uuid>]]',
+      );
+      return 1;
+    }
+
+    if (cmd === "projects" || cmd === "project") {
+      const sub = positional[1] ?? "list";
+      if (sub === "list") {
+        const res = await client.listProjects();
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const rawData = res.data ?? res;
+        const projects = Array.isArray(rawData)
+          ? rawData
+          : Array.isArray(rawData?.projects)
+            ? rawData.projects
+            : [];
+        const lines = [
+          `Projects: ${projects.length} ($0.00)`,
+          ...projects.map(
+            (p) =>
+              `  - ${p.name ?? p.project_name ?? ""} (${p.project_id ?? p.id ?? ""}) · qualified: ${p.qualified ?? 0}/${p.records ?? 0} · status: ${p.status ?? "-"}`,
+          ),
+        ];
+        io.stdout(lines.join("\n"));
+        return 0;
+      }
+
       if (sub === "leads") {
         const projectId = positional[2] ?? (typeof flags["project-id"] === "string" ? flags["project-id"] : "");
         if (!projectId) {
@@ -1118,21 +1307,197 @@ export async function runCli(argv, options = {}) {
         io.stdout(lines.join("\n"));
         return 0;
       }
-      const res = await client.listProjects();
-      if (asJson) {
-        io.stdout(JSON.stringify(res, null, 2));
+
+      if (sub === "create") {
+        const name = typeof flags.name === "string" ? flags.name : positional[2];
+        if (!name) {
+          io.stderr('Usage: dealport projects create --name "Project Name" [--template <key>] [--version <uuid>]');
+          return 1;
+        }
+        let rules;
+        let rankingFactors;
+        let fields;
+        let fieldChecks;
+        try {
+          rules = parseJsonObjectFlags(flags, ["rule-json", "rules-json"], "rule-json");
+          rankingFactors = parseJsonObjectFlags(flags, ["factor-json", "factors-json"], "factor-json");
+          fields = parseJsonObjectFlags(flags, ["field-json", "fields-json"], "field-json");
+          fieldChecks = parseJsonObjectFlags(flags, ["check-json", "checks-json"], "check-json");
+        } catch (err) {
+          io.stderr(err instanceof Error ? err.message : "Invalid JSON flag");
+          return 1;
+        }
+        const companySearch = normalizeCompanyFilters(extractCompanyFiltersFromFlags(flags));
+        const templateKey =
+          typeof flags["template-key"] === "string"
+            ? flags["template-key"]
+            : typeof flags.template === "string"
+              ? flags.template
+              : undefined;
+        const versionId =
+          typeof flags["solution-version-id"] === "string"
+            ? flags["solution-version-id"]
+            : typeof flags.version === "string"
+              ? flags.version
+              : undefined;
+        let monthlyBudgetUsd;
+        let weeklyQuota;
+        let mondayOfMonth;
+        try {
+          monthlyBudgetUsd = parseMonthlyBudgetFlag(flags["monthly-budget-usd"] ?? flags["monthly-budget"]);
+          weeklyQuota = parseFiniteCliNumber(flags["weekly-quota"], "weekly-quota", { integer: true, min: 1, max: 500 });
+          mondayOfMonth = parseFiniteCliNumber(flags["monday-of-month"], "monday-of-month", { integer: true, min: 1, max: 4 });
+        } catch (err) {
+          io.stderr(err instanceof Error ? err.message : "Invalid numeric flag");
+          return 1;
+        }
+
+        const res = await client.createProject({
+          name,
+          ...(typeof flags.goal === "string" ? { goal: flags.goal } : {}),
+          ...(templateKey ? { templateKey } : {}),
+          ...(versionId ? { solutionVersionId: versionId } : {}),
+          ...(rules.length ? { rules } : {}),
+          ...(rankingFactors.length ? { rankingFactors } : {}),
+          ...(fields.length ? { fields } : {}),
+          ...(fieldChecks.length ? { fieldChecks } : {}),
+          ...(Object.keys(companySearch).length ? { companySearch } : {}),
+          ...(flags.enabled !== undefined ? { enabled: flags.enabled === true || flags.enabled === "true" } : {}),
+          ...(weeklyQuota !== undefined ? { weeklyQuota } : {}),
+          ...(typeof flags.cadence === "string" ? { cadence: flags.cadence } : {}),
+          ...(mondayOfMonth !== undefined ? { mondayOfMonth } : {}),
+          ...(flags.recheck !== undefined ? { recheck: flags.recheck === true || flags.recheck === "true" } : {}),
+          ...(monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd } : {}),
+          ...(typeof flags["idempotency-key"] === "string" ? { idempotencyKey: flags["idempotency-key"] } : {}),
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        io.stdout(
+          `Project "${d.project_name ?? d.name ?? name}" (${d.project_id ?? d.id ?? ""})` +
+            (d.solution_name ? ` · Playbook: ${d.solution_name}` : "") +
+            " ($0.00)" +
+            (d.project_url ? `\nProject: ${d.project_url}` : ""),
+        );
         return 0;
       }
-      const projects = Array.isArray(res.data) ? res.data : [];
-      const lines = [
-        `Projects: ${projects.length} ($0.00)`,
-        ...projects.map(
-          (p) =>
-            `  - ${p.name} (${p.project_id}) · qualified: ${p.qualified ?? 0}/${p.records ?? 0} · status: ${p.status ?? "-"}`,
-        ),
-      ];
-      io.stdout(lines.join("\n"));
-      return 0;
+
+      if (sub === "source") {
+        const projectId = typeof flags["project-id"] === "string" ? flags["project-id"] : positional[2];
+        if (!projectId) {
+          io.stderr(
+            "Usage: dealport projects source <project_id> [--version <uuid>] [--enabled true|false] [--weekly-quota N] [--monthly-budget-usd X|null]",
+          );
+          return 1;
+        }
+        const companySearch = normalizeCompanyFilters(extractCompanyFiltersFromFlags(flags));
+        const versionId =
+          typeof flags["solution-version-id"] === "string"
+            ? flags["solution-version-id"]
+            : typeof flags.version === "string"
+              ? flags.version
+              : undefined;
+        let monthlyBudgetUsd;
+        let weeklyQuota;
+        let mondayOfMonth;
+        try {
+          monthlyBudgetUsd = parseMonthlyBudgetFlag(flags["monthly-budget-usd"] ?? flags["monthly-budget"]);
+          weeklyQuota = parseFiniteCliNumber(flags["weekly-quota"], "weekly-quota", { integer: true, min: 1, max: 500 });
+          mondayOfMonth = parseFiniteCliNumber(flags["monday-of-month"], "monday-of-month", { integer: true, min: 1, max: 4 });
+        } catch (err) {
+          io.stderr(err instanceof Error ? err.message : "Invalid numeric flag");
+          return 1;
+        }
+        const patch = {
+          ...(versionId ? { solutionVersionId: versionId } : {}),
+          ...(Object.keys(companySearch).length ? { companySearch } : {}),
+          ...(flags.enabled !== undefined ? { enabled: flags.enabled === true || flags.enabled === "true" } : {}),
+          ...(weeklyQuota !== undefined ? { weeklyQuota } : {}),
+          ...(typeof flags.cadence === "string" ? { cadence: flags.cadence } : {}),
+          ...(mondayOfMonth !== undefined ? { mondayOfMonth } : {}),
+          ...(flags.recheck !== undefined ? { recheck: flags.recheck === true || flags.recheck === "true" } : {}),
+          ...(monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd } : {}),
+        };
+        const res = await client.projectSource(projectId, patch);
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        io.stdout(
+          `Project source (${projectId}): enabled=${String(d.enabled ?? false)} · cadence=${d.cadence ?? "weekly"}` +
+            (d.weekly_quota != null ? ` · quota=${d.weekly_quota}` : "") +
+            (d.monthly_budget_usd !== undefined ? ` · monthly_budget_usd=${d.monthly_budget_usd === null ? "null" : `$${Number(d.monthly_budget_usd).toFixed(2)}`}` : "") +
+            " ($0.00)",
+        );
+        return 0;
+      }
+
+      if (sub === "run") {
+        const projectId = typeof flags["project-id"] === "string" ? flags["project-id"] : positional[2];
+        if (!projectId) {
+          io.stderr("Usage: dealport projects run <project_id> [--count N] [--confirm-max-usd X]");
+          return 1;
+        }
+        let count;
+        let confirmMaxUsd;
+        try {
+          count = parseFiniteCliNumber(flags.count, "count", { integer: true, min: 1, max: 500 });
+          confirmMaxUsd = parseFiniteCliNumber(flags["confirm-max-usd"], "confirm-max-usd", { min: 0 });
+        } catch (err) {
+          io.stderr(err instanceof Error ? err.message : "Invalid numeric flag");
+          return 1;
+        }
+        const res = await client.runProject(projectId, {
+          ...(count !== undefined ? { count } : {}),
+          ...(confirmMaxUsd !== undefined ? { confirmMaxUsd } : {}),
+          ...(typeof flags["idempotency-key"] === "string" ? { idempotencyKey: flags["idempotency-key"] } : {}),
+        });
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        if (d.quoted_only) {
+          io.stdout(
+            `Project run quote (${projectId}): ${d.count ?? count ?? 0} records · Est. $${Number(d.total_usd ?? d.estimated_usd ?? 0).toFixed(2)} ($0.00 quote; pass --confirm-max-usd to start)`,
+          );
+        } else {
+          io.stdout(
+            `Project run ${d.batch_id ?? ""} (${d.status ?? "running"}) · count=${d.count ?? count ?? 0}` +
+              (d.cost_usd != null ? ` · Cost: $${Number(d.cost_usd).toFixed(2)}` : ""),
+          );
+        }
+        return 0;
+      }
+
+      if (sub === "run-status") {
+        const projectId = typeof flags["project-id"] === "string" ? flags["project-id"] : positional[2];
+        const batchId = typeof flags["batch-id"] === "string" ? flags["batch-id"] : positional[3];
+        if (!projectId || !batchId) {
+          io.stderr("Usage: dealport projects run-status <project_id> <batch_id>");
+          return 1;
+        }
+        const res = await client.getProjectRunStatus(projectId, batchId);
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        io.stdout(
+          `Project run ${d.batch_id ?? batchId}: status=${d.status ?? "running"}` +
+            ` · completed=${d.completed_count ?? d.processed ?? 0}/${d.total_count ?? d.count ?? 0}` +
+            ` · qualified=${d.qualified_count ?? d.qualified ?? 0} ($0.00)`,
+        );
+        return 0;
+      }
+
+      io.stderr(
+        'Usage: dealport projects [list | leads <id> | create --name "..." | source <id> | run <id> | run-status <id> <batch>]',
+      );
+      return 1;
     }
 
     if (cmd === "watch") {

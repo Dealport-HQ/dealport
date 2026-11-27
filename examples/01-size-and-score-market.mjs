@@ -1,5 +1,5 @@
 // Example 1: Size a market for free ($0.00), pull cited Records & website Markdown,
-// and write ranked scores back into a Dealport Project/List ($0.00).
+// and write ranked scores back into a Dealport Project ($0.00).
 //
 // Run: DP_API_KEY=dp_live_... node examples/01-size-and-score-market.mjs
 // In your own project: import { Dealport } from "dealport";

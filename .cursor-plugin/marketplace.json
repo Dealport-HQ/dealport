@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "The SMB knowledge layer for agents and humans: 28M+ US private companies, commercial buildings, cited public filings, verified human owners, and Avery introductions.",
-    "version": "0.1.2"
+    "version": "0.1.3"
   },
   "plugins": [
     {

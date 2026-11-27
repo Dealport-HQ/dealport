@@ -7,9 +7,9 @@
 
 Dealport holds cited **Records** on **28M+ US private companies**, the commercial buildings they own, and the human principals behind them, backed by primary public filings (state corporate registries, UCC filings, Medicare & CMS cost reports, state health and trade licenses, SEC Form ADV, property & mortgage deeds, and cached company websites).
 
-Connect your own AI or code via **CLI**, **MCP**, **TypeScript/JS SDK**, **Python SDK**, **Agent Skills**, or **REST API**. Every account starts with a **$5.00 free balance** and pays as you go in plain USD.
+Connect your own AI or code via **CLI**, **MCP**, **TypeScript/JS SDK**, **Python SDK**, **Agent Skills**, or **REST API**. Every account starts with a **$5.00 free USD balance** and pays as you go in plain USD.
 
-- **Platform & API keys:** [app.dealport.com](https://app.dealport.com)
+- **Platform & API keys (`Connect your AI -> API keys`):** [app.dealport.com/connect?tab=keys](https://app.dealport.com/connect?tab=keys)
 - **AI bootstrap (`llms.txt`):** [app.dealport.com/llms.txt](https://app.dealport.com/llms.txt)
 - **OpenAPI 3.1 Spec:** [app.dealport.com/openapi/v1.json](https://app.dealport.com/openapi/v1.json)
 - **Remote Streamable HTTP MCP:** `https://app.dealport.com/api/mcp`
@@ -59,7 +59,7 @@ Install the official plugin (remote OAuth MCP + workflow skill):
 /plugin marketplace add rkmasiello/dealport
 /plugin install dealport@dealport
 ```
-*(After org transfer: `/plugin marketplace add withdealport/dealport`.)* Then run `/mcp`, pick `dealport`, and authenticate, or register the MCP server directly:
+Then run `/mcp`, pick `dealport`, and authenticate, or register the MCP server directly:
 ```bash
 claude mcp add --transport http dealport https://app.dealport.com/api/mcp
 ```
@@ -209,35 +209,36 @@ tools = as_callables(dp)  # or openai_tools() / anthropic_tools()
 | `dealport research <id> [--poll]` | Start or read deep cited company research (`--poll` waits until complete) | `$0.50` (`$0.00` poll) |
 | `dealport annotate --company <id>` | Save 0-100 `--score`, `--verdict`, `--rationale`, and `--field k=v` into a Project | `$0.00` |
 | `dealport annotations` | Query saved scores and rationales (`--verdict`, `--min-score`) | `$0.00` |
-| `dealport projects [list \| leads <id>]` | List workspace Projects or inspect ranked leads | `$0.00` |
+| `dealport playbooks [list \| get <id> \| save]` | List Dealport library & workspace Playbooks, inspect a Playbook, or save rules & ranking factors | `$0.00` |
+| `dealport projects [list \| leads \| create \| source \| run \| run-status]` | Manage workspace Projects, saved searches, schedules, and Playbook batches (`$0.00` quote / `$0.05` per checked Record) | `$0.00` / `$0.05` |
 | `dealport watch <id1,id2,...>` | Monitor companies weekly in a Project (`--project`) | `$0.05`/co/mo |
 | `dealport diff [--days 7]` | Read weekly cited leadership, hiring, license, and filing changes | `$0.00` |
 | `dealport webhooks [list \| create \| test \| delete]` | Configure signed `X-Dealport-Signature` Project webhooks | `$0.00` |
 | `dealport blocklist [list \| add \| remove]` | Manage NDA, portfolio, CRM, and passed-deal exclusions | `$0.00` |
 | `dealport flags [list \| create \| resolve]` | Inspect or submit company fact curation flags | `$0.00` |
-| `dealport avery [status \| reach-out \| accept-intro]` | Read Avery status (`$0.00`), queue outreach (`--yes`), or accept a Warm Yes intro (`--yes`) | `$0.00` / `$0.02` / `$25.00` |
+| `dealport avery [status \| reach-out \| accept-intro]` | Read Avery status (`$0.00`), queue outreach (`--yes`, up to 150 owners/mo self-serve), or accept a Warm Yes intro (`--yes`) | `$0.00` / `$0.02` / `$25.00` |
 | `dealport mcp [claude \| cursor \| codex \| json]` | Print or write Remote Streamable HTTP MCP configuration | `$0.00` |
 
-**Exit codes:** `0` success · `1` error or missing confirmation · `2` HTTP `402` insufficient balance or monthly spend cap reached.
+**Exit codes:** `0` success · `1` error or missing confirmation · `2` HTTP `402` insufficient USD balance or monthly spend cap reached.
 
 ---
 
 ## Pricing
 
 ### 1. API (Pro) - Pay as you go
-No subscription. New accounts start with a **$5.00 free balance**. Repeat reads within 30 days in the same workspace are **$0.00**.
+No subscription. New accounts start with a **$5.00 free USD balance**. Repeat reads within 30 days in the same workspace are **$0.00**.
 
 | Action | Price (USD) |
 | --- | --- |
-| Market sizing (`preview`), CSV matching (`match`), annotations, blocklist, flags, webhooks, diffs | **$0.00** |
+| Market sizing (`preview`), CSV matching (`match`), Playbooks, Projects, annotations, blocklist, flags, webhooks, diffs | **$0.00** |
 | Repeat reads within 30 days (`search`, `buildings`, `record`, `owner`, `research`) | **$0.00** |
 | Unverified / not-found owner lookup | **$0.00** |
 | Opening a company or building `Record` (`search`, `buildings`, `record`) | **$0.01** |
 | Website Markdown fetch (`pages`) | **$0.00** cached / **$0.01** live |
-| Monthly company watch in a `Project`, Playbook check, or NYC building owner lookup | **$0.05** |
-| Verified human company owner / contact phone & email hit (`owner`, `contact`) | **$0.09** |
+| Playbook check (`projects run`), monthly company watch in a `Project`, or NYC building owner lookup | **$0.05** |
+| Verified human company owner / contact phone & email hit (`owner`, `contact`; `$0.00` on miss or 30-day repeat) | **$0.09** |
 | Deep cited company research (`research`) | **$0.50** |
-| Outreach by Avery (`avery reach-out --yes`) | **$0.02** / email |
+| Outreach by Avery (`avery reach-out --yes`, up to 150 owners/month self-serve) | **$0.02** / email |
 | Accepted double-opt-in Warm Yes introduction (`avery accept-intro --yes`) | **$25.00** |
 
 ### 2. Enterprise - Dealport runs it for you

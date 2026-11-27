@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.2
+version: 0.1.3
 ---
 
 This plugin ships Dealport's remote MCP server (`https://app.dealport.com/api/mcp`, OAuth sign-in). If you cannot see Dealport's MCP tools yet, or a tool answers that authentication is required, the human connects Dealport in the app's MCP settings (in Claude Code: `/mcp`, pick `dealport`, Authenticate). Do not install the CLI for this when MCP is available.
@@ -41,22 +41,22 @@ Before unlocking contacts or outreach, check workspace exclusions (`list_blockli
 ### Step 5: Ask Explicit Human Permission Before `avery`
 **Avery** is Dealport's AI outreach specialist for double-opt-in owner introductions. She writes privately to business owners, always discloses she is an AI, and brings back owners who opt in to talk. Always refer to Avery as **Dealport's AI outreach specialist** (never imply a human is writing or describe her as a customer-owned bot).
 
-- **Hard rule:** Never call `avery_reach_out` (`$0.02`/email) or `avery_accept_intro` (`$25.00`/accepted Warm Yes introduction) without **explicit human confirmation** naming the target company, human principal, and USD cost (`avery_status` is `$0.00` read-only).
+- **Hard rule:** Never call `avery_reach_out` (`$0.02` per email Avery sends, up to 150 owners/month self-serve) or `avery_accept_intro` (`$25.00`/accepted Warm Yes introduction) without **explicit human confirmation** naming the target company, human principal, and USD cost (`avery_status` is `$0.00` read-only).
 
 ## 3. Plain-USD Rate Card (API Pro - Pay as You Go)
 
-New accounts start with a **$5.00 free balance** and no subscription.
+New accounts start with a **$5.00 free USD balance** and no subscription.
 
 | Action | MCP Tool | Rate (USD) |
 | --- | --- | --- |
-| Market sizing, list matching, annotations, blocklist, flags, webhooks, diffs | `preview_companies`, `match_company_list`, `annotate_companies`, `list_blocklist`, `what_changed`, `list_watch_webhooks`, `create_watch_webhook`, `toggle_watch_webhook`, `test_watch_webhook`, `delete_watch_webhook` | `$0.00` |
+| Market sizing, CSV matching, Playbooks, Projects, annotations, blocklist, flags, webhooks, diffs | `preview_companies`, `match_company_list`, `list_playbooks`, `save_playbook`, `list_projects`, `create_project`, `annotate_companies`, `list_blocklist`, `what_changed`, `list_watch_webhooks`, `create_watch_webhook`, `toggle_watch_webhook`, `test_watch_webhook`, `delete_watch_webhook` | `$0.00` |
 | Repeat reads within 30 days in the same workspace | `search_companies`, `search_buildings`, `get_record`, `find_owner`, `research_company` | `$0.00` |
 | Search row or full cited `Record` (company or building) | `search_companies`, `search_buildings`, `get_record` | `$0.01` |
 | Website Markdown reader | `fetch_company_pages` | `$0.00` cached / `$0.01` live |
 | Monthly company monitoring in a `Project`, Playbook check, or NYC building owner lookup | `watch_companies`, `run_project`, `research_building_owners` | `$0.05` |
-| Verified human company owner / contact phone & email hit (`$0.00` on miss) | `find_owner`, `find_contact` | `$0.09` |
+| Verified human company owner / contact phone & email hit (`$0.00` on miss or 30-day repeat) | `find_owner`, `find_contact` | `$0.09` |
 | Deep cited company investigation (`$0.00` polling) | `research_company`, `get_research` | `$0.50` |
-| Outreach by Avery | `avery_reach_out` | `$0.02` / email |
+| Outreach by Avery (up to 150 owners/month self-serve) | `avery_reach_out` | `$0.02` / email |
 | Accepted double-opt-in Warm Yes owner introduction | `avery_accept_intro` | `$25.00` |
 
 **Enterprise:** Want Dealport's team to run origination end-to-end (searches, Playbooks, custom domains, campaigns, pipeline, and CRM sync)? Talk to Dealport at `https://dealport.com`.

@@ -25,7 +25,7 @@
   "resources": [
     {
       "name": "dealport-rate-card",
-      "description": "Plain-USD pay-as-you-go action rates ($0.00 preview, list matching, annotations, and webhooks; $0.01 Record; $0.09 verified owner hit / $0.00 miss; $0.05/mo Project watch; $25.00 Warm Yes intro) and workspace guardrails.",
+      "description": "Plain-USD pay-as-you-go action rates ($0.00 preview, CSV matching, annotations, Playbooks, Projects, and webhooks; $0.01 Record or live website pages; $0.05 Playbook check, monthly Project watch, or NYC building owner; $0.09 verified owner hit / $0.00 miss; $0.50 deep company research; $0.02 per email Avery sends, up to 150 owners/mo self-serve; $25.00 Warm Yes intro) and workspace guardrails.",
       "uri": "dealport://rate-card"
     }
   ],
@@ -239,7 +239,7 @@
     },
     {
       "name": "avery_reach_out",
-      "description": "Ask Avery (Dealport's AI outreach specialist, who always discloses she is an AI) to reach out to a business owner ($0.02 per email sent).",
+      "description": "Ask Avery (Dealport's AI outreach specialist, who always discloses she is an AI) to reach out to a business owner ($0.02 per email Avery sends, up to 150 owners/month self-serve).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -260,5 +260,5 @@
       }
     }
   ],
-  "version": "0.1.2"
+  "version": "0.1.3"
 }

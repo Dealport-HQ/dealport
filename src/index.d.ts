@@ -1,3 +1,4 @@
+export declare const VERSION = "0.1.3";
 export declare const DEFAULT_BASE_URL = "https://app.dealport.com";
 export declare const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export declare const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -542,6 +543,110 @@ export interface FlagsResource {
   }): Promise<{ data: Record<string, unknown> }>;
 }
 
+export interface PlaybookSaveInput {
+  name?: string;
+  purpose?: string | null;
+  templateKey?: string | null;
+  template_key?: string | null;
+  template?: string | null;
+  solutionVersionId?: string | null;
+  solution_version_id?: string | null;
+  version?: string | null;
+  rules?: Array<Record<string, unknown>>;
+  rankingFactors?: Array<Record<string, unknown>>;
+  ranking_factors?: Array<Record<string, unknown>>;
+  fields?: Array<Record<string, unknown>>;
+  fieldChecks?: Array<Record<string, unknown>>;
+  field_checks?: Array<Record<string, unknown>>;
+  changeNote?: string | null;
+  change_note?: string | null;
+  note?: string | null;
+  applyToProjectId?: string | null;
+  apply_to_project_id?: string | null;
+  applyProjectId?: string | null;
+}
+
+export interface CreateProjectInput {
+  name: string;
+  goal?: string | null;
+  templateKey?: string | null;
+  template_key?: string | null;
+  template?: string | null;
+  solutionVersionId?: string | null;
+  solution_version_id?: string | null;
+  version?: string | null;
+  rules?: Array<Record<string, unknown>>;
+  rankingFactors?: Array<Record<string, unknown>>;
+  ranking_factors?: Array<Record<string, unknown>>;
+  fields?: Array<Record<string, unknown>>;
+  fieldChecks?: Array<Record<string, unknown>>;
+  field_checks?: Array<Record<string, unknown>>;
+  companySearch?: CompanySearchFilters;
+  company_search?: CompanySearchFilters;
+  propertySearch?: Record<string, unknown> | null;
+  property_search?: Record<string, unknown> | null;
+  enabled?: boolean;
+  weeklyQuota?: number;
+  weekly_quota?: number;
+  cadence?: "weekly" | "monthly";
+  mondayOfMonth?: number;
+  monday_of_month?: number;
+  recheck?: boolean;
+  monthlyBudgetUsd?: number | null;
+  monthly_budget_usd?: number | null;
+  idempotencyKey?: string;
+  idempotency_key?: string;
+}
+
+export interface ProjectSourcePatch {
+  solutionVersionId?: string | null;
+  solution_version_id?: string | null;
+  version?: string | null;
+  companySearch?: CompanySearchFilters;
+  company_search?: CompanySearchFilters;
+  propertySearch?: Record<string, unknown> | null;
+  property_search?: Record<string, unknown> | null;
+  enabled?: boolean;
+  weeklyQuota?: number;
+  weekly_quota?: number;
+  cadence?: "weekly" | "monthly";
+  mondayOfMonth?: number;
+  monday_of_month?: number;
+  recheck?: boolean;
+  monthlyBudgetUsd?: number | null;
+  monthly_budget_usd?: number | null;
+}
+
+export interface RunProjectInput {
+  count?: number;
+  confirmMaxUsd?: number;
+  confirm_max_usd?: number;
+  idempotencyKey?: string;
+  idempotency_key?: string;
+}
+
+export interface PlaybooksResource {
+  list(params?: { playbookId?: string; playbook_id?: string }): Promise<{ data: Record<string, unknown> }>;
+  get(
+    playbookIdOrInput: string | { playbookId?: string; playbook_id?: string; id?: string },
+  ): Promise<{ data: Record<string, unknown> }>;
+  save(input: PlaybookSaveInput): Promise<{ data: Record<string, unknown> }>;
+}
+
+export interface ProjectsResource {
+  list(): Promise<{ data: ProjectSummary[] }>;
+  leads(
+    projectId: string,
+    params?: { show?: "qualified" | "review" | "all"; limit?: number; offset?: number },
+  ): Promise<{ data: Record<string, unknown> }>;
+  create(input: string | CreateProjectInput): Promise<{ data: Record<string, unknown> }>;
+  source(projectId: string, patch?: ProjectSourcePatch): Promise<{ data: Record<string, unknown> }>;
+  getSource(projectId: string): Promise<{ data: Record<string, unknown> }>;
+  updateSource(projectId: string, patch: ProjectSourcePatch): Promise<{ data: Record<string, unknown> }>;
+  run(projectId: string, input?: RunProjectInput): Promise<{ data: Record<string, unknown> }>;
+  runStatus(projectId: string, batchId: string): Promise<{ data: Record<string, unknown> }>;
+}
+
 export interface AveryResource {
   status(): Promise<{ data: Record<string, unknown> }>;
   reachOut(input: {
@@ -571,6 +676,8 @@ export declare class Dealport {
   readonly blocklist: BlocklistResource;
   readonly flags: FlagsResource;
   readonly avery: AveryResource;
+  readonly playbooks: PlaybooksResource;
+  readonly projects: ProjectsResource;
 
   constructor(optionsOrKey?: string | DealportClientOptions);
   request<T = Record<string, unknown>>(path: string, options?: RequestOptions): Promise<T>;
@@ -609,11 +716,23 @@ export declare class Dealport {
     companyIdsOrInput: string | string[] | { companyIds?: string[]; company_ids?: string[] },
   ): Promise<{ data: Record<string, unknown> }>;
   saveList(input: SaveListInput): Promise<Record<string, unknown>>;
+  listPlaybooks(params?: { playbookId?: string; playbook_id?: string }): Promise<{ data: Record<string, unknown> }>;
+  getPlaybook(
+    playbookIdOrInput: string | { playbookId?: string; playbook_id?: string; id?: string },
+  ): Promise<{ data: Record<string, unknown> }>;
+  savePlaybook(input: PlaybookSaveInput): Promise<{ data: Record<string, unknown> }>;
   listProjects(): Promise<{ data: ProjectSummary[] }>;
   getProjectLeads(
     projectId: string,
     params?: { show?: "qualified" | "review" | "all"; limit?: number; offset?: number },
   ): Promise<{ data: Record<string, unknown> }>;
+  createProject(input: string | CreateProjectInput): Promise<{ data: Record<string, unknown> }>;
+  projectSource(projectId: string, patch?: ProjectSourcePatch): Promise<{ data: Record<string, unknown> }>;
+  getProjectSource(projectId: string): Promise<{ data: Record<string, unknown> }>;
+  updateProjectSource(projectId: string, patch: ProjectSourcePatch): Promise<{ data: Record<string, unknown> }>;
+  runProject(projectId: string, input?: RunProjectInput): Promise<{ data: Record<string, unknown> }>;
+  getProjectRunStatus(projectId: string, batchId: string): Promise<{ data: Record<string, unknown> }>;
+  projectRunStatus(projectId: string, batchId: string): Promise<{ data: Record<string, unknown> }>;
   watchCompanies(
     companyIdsOrInput:
       | string

@@ -1,18 +1,23 @@
-"""Deterministic end-to-end tests for the Dealport Python SDK, CLI, and agent tool adapters."""
+"""Deterministic end-to-end tests for the Dealport Python SDK, CLI, and agent tool adapters.
+
+Runnable with both zero-dependency `python3 -m unittest discover -s python/tests -v`
+and `pytest -v python/tests/test_dealport_py.py`.
+"""
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
 import stat
 import sys
+import tempfile
 import threading
+import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
-
-import pytest
+from typing import Any, Iterator
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
@@ -31,15 +36,15 @@ from dealport import (  # noqa: E402
     openai_tools,
     read_stored_credentials,
 )
-from dealport.cli import run_cli  # noqa: E402
+from dealport.cli import VERSION as CLI_VERSION, run_cli  # noqa: E402
 
 SAMPLE_UUID_1 = "11111111-2222-3333-4444-555555555555"
 SAMPLE_UUID_2 = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 RESEARCH_UUID = "99999999-8888-7777-6666-555555555555"
 
 
-@pytest.fixture()
-def mock_dealport_api() -> Any:
+@contextlib.contextmanager
+def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
     recorded: list[dict[str, Any]] = []
     state = {"research_polls": 0}
 
@@ -61,6 +66,8 @@ def mock_dealport_api() -> Any:
                     "pathname": parsed_url.path,
                     "query": query,
                     "auth": auth,
+                    "user_agent": self.headers.get("User-Agent", ""),
+                    "idempotency_key": self.headers.get("Idempotency-Key", ""),
                     "body": parsed_body,
                 }
             )
@@ -103,6 +110,17 @@ def mock_dealport_api() -> Any:
                             "balance_usd": 5.0,
                             "available_usd": 4.75,
                             "key_scopes": ["read", "watch", "owners", "avery", "blocklist"],
+                            "action_rates_usd": {
+                                "preview_companies": 0.0,
+                                "record": 0.01,
+                                "owner_hit": 0.09,
+                                "owner_miss": 0.0,
+                                "playbook_check": 0.05,
+                                "watch_monthly": 0.05,
+                                "research": 0.50,
+                                "avery_email": 0.02,
+                                "avery_warm_yes": 25.0,
+                            },
                         }
                     },
                 )
@@ -238,6 +256,167 @@ def mock_dealport_api() -> Any:
                 send_json(200, {"data": {"ok": True, "updated_count": 1}})
                 return
 
+            if parsed_url.path == "/api/v1/playbooks":
+                if self.command == "GET":
+                    pb_id = query.get("playbook_id")
+                    if pb_id:
+                        send_json(
+                            200,
+                            {
+                                "data": {
+                                    "library_playbooks": [
+                                        {"template_key": pb_id, "title": "Commercial HVAC Rollup", "kind": "buy_box"}
+                                    ],
+                                    "workspace_playbooks": [],
+                                }
+                            },
+                        )
+                        return
+                    send_json(
+                        200,
+                        {
+                            "data": {
+                                "library_playbooks": [
+                                    {"template_key": "commercial_hvac", "title": "Commercial HVAC Rollup", "kind": "buy_box"}
+                                ],
+                                "workspace_playbooks": [
+                                    {
+                                        "solution_version_id": SAMPLE_UUID_1,
+                                        "name": "Midwest Mechanical Rubric",
+                                        "version_number": 2,
+                                    }
+                                ],
+                            }
+                        },
+                    )
+                    return
+                if self.command == "POST":
+                    send_json(
+                        201,
+                        {
+                            "data": {
+                                "solution_version_id": SAMPLE_UUID_1,
+                                "name": (parsed_body or {}).get("name") or "Saved Playbook",
+                                "version_number": 3,
+                                "applied_project_id": (parsed_body or {}).get("apply_to_project_id"),
+                            }
+                        },
+                    )
+                    return
+
+            if parsed_url.path == "/api/v1/projects":
+                if self.command == "GET":
+                    send_json(
+                        200,
+                        {
+                            "data": [
+                                {
+                                    "project_id": SAMPLE_UUID_2,
+                                    "name": "Ohio HVAC Mandate",
+                                    "status": "Active",
+                                    "records": 12,
+                                    "qualified": 5,
+                                }
+                            ]
+                        },
+                    )
+                    return
+                if self.command == "POST":
+                    send_json(
+                        201,
+                        {
+                            "data": {
+                                "project_id": SAMPLE_UUID_2,
+                                "project_name": (parsed_body or {}).get("name") or "Created Project",
+                                "solution_name": (parsed_body or {}).get("template_key") or "Custom Playbook",
+                            }
+                        },
+                    )
+                    return
+
+            if parsed_url.path == f"/api/v1/projects/{SAMPLE_UUID_2}/leads" and self.command == "GET":
+                send_json(
+                    200,
+                    {
+                        "data": {
+                            "project": {"project_id": SAMPLE_UUID_2, "name": "Ohio HVAC Mandate"},
+                            "showing": query.get("show", "qualified"),
+                            "total": 1,
+                            "leads": [{"rank": 1, "name": "Buckeye Climate Control LLC", "record_id": SAMPLE_UUID_1, "score": 92}],
+                        }
+                    },
+                )
+                return
+
+            if parsed_url.path == f"/api/v1/projects/{SAMPLE_UUID_2}/source":
+                if self.command == "GET":
+                    send_json(
+                        200,
+                        {
+                            "data": {
+                                "project_id": SAMPLE_UUID_2,
+                                "enabled": True,
+                                "cadence": "weekly",
+                                "weekly_quota": 25,
+                                "monthly_budget_usd": 50.0,
+                            }
+                        },
+                    )
+                    return
+                if self.command == "PATCH":
+                    body_dict = parsed_body or {}
+                    send_json(
+                        200,
+                        {
+                            "data": {
+                                "project_id": SAMPLE_UUID_2,
+                                "enabled": body_dict.get("enabled", True),
+                                "cadence": body_dict.get("cadence", "weekly"),
+                                "weekly_quota": body_dict.get("weekly_quota", 25),
+                                "monthly_budget_usd": body_dict["monthly_budget_usd"]
+                                if "monthly_budget_usd" in body_dict
+                                else 50.0,
+                            }
+                        },
+                    )
+                    return
+
+            if parsed_url.path == f"/api/v1/projects/{SAMPLE_UUID_2}/runs" and self.command == "POST":
+                body_dict = parsed_body or {}
+                count_num = int(body_dict.get("count", 10))
+                quoted_only = body_dict.get("confirm_max_usd") is None
+                send_json(
+                    200 if quoted_only else 202,
+                    {
+                        "data": {
+                            "project_id": SAMPLE_UUID_2,
+                            "batch_id": None if quoted_only else "batch_py_001",
+                            "quoted_only": quoted_only,
+                            "status": "quoted" if quoted_only else "running",
+                            "count": count_num,
+                            "total_usd": round(count_num * 0.05, 2),
+                            "cost_usd": 0 if quoted_only else round(count_num * 0.05, 2),
+                        }
+                    },
+                )
+                return
+
+            if parsed_url.path == f"/api/v1/projects/{SAMPLE_UUID_2}/runs/batch_py_001" and self.command == "GET":
+                send_json(
+                    200,
+                    {
+                        "data": {
+                            "project_id": SAMPLE_UUID_2,
+                            "batch_id": "batch_py_001",
+                            "status": "done",
+                            "total_count": 10,
+                            "completed_count": 10,
+                            "qualified_count": 4,
+                        }
+                    },
+                )
+                return
+
             if parsed_url.path == "/api/v1/watch":
                 if self.command == "POST":
                     send_json(
@@ -310,150 +489,333 @@ def mock_dealport_api() -> Any:
         server.server_close()
 
 
-def test_sdk_full_lifecycle_and_402_error(mock_dealport_api: dict[str, Any]) -> None:
-    base_url = mock_dealport_api["base_url"]
-    dp = Dealport("dp_live_py_sdk", base_url=base_url)
+class TestDealportPythonSdkAndCli(unittest.TestCase):
+    def setUp(self) -> None:
+        self._stack = contextlib.ExitStack()
+        self.api = self._stack.enter_context(running_mock_dealport_api())
+        self.tmp_dir = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
 
-    assert __version__ == "0.1.2"
-    assert dp.health()["ok"] is True
-    assert dp.balance()["data"]["available_usd"] == 4.75
+    def tearDown(self) -> None:
+        self._stack.close()
 
-    preview = dp.preview_companies(state="oh", naics=["238220"], min_employees=15, independent=True)
-    assert preview["matching_count"] == 1420
-    assert mock_dealport_api["requests"][-1]["body"]["state"] == "OH"
+    def test_sdk_full_lifecycle_rate_card_and_402_error(self) -> None:
+        base_url = self.api["base_url"]
+        dp = Dealport("dp_live_py_sdk", base_url=base_url)
 
-    companies = dp.search_companies(state="OH", naics="238220", limit=5)
-    assert companies["data"][0]["id"] == SAMPLE_UUID_1
+        self.assertEqual(__version__, "0.1.3")
+        self.assertEqual(CLI_VERSION, "0.1.3")
+        self.assertIs(dp.health()["ok"], True)
+        self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.3")
+        bal = dp.balance()["data"]
+        self.assertEqual(bal["available_usd"], 4.75)
+        self.assertEqual(bal["action_rates_usd"]["owner_hit"], 0.09)
+        self.assertEqual(bal["action_rates_usd"]["avery_email"], 0.02)
+        self.assertEqual(bal["action_rates_usd"]["avery_warm_yes"], 25.0)
 
-    buildings = dp.search_buildings("bk", min_units=20, loan_due_by=2027, loan_holder="bank")
-    assert buildings["data"][0]["borough"] == "BK"
+        preview = dp.preview_companies(state="oh", naics=["238220"], min_employees=15, independent=True)
+        self.assertEqual(preview["matching_count"], 1420)
+        self.assertEqual(self.api["requests"][-1]["body"]["state"], "OH")
 
-    quote = dp.research_building_owners(["3012340056"])
-    assert quote["data"]["quoted_only"] is True
-    started_bldg = dp.research_building_owners(["3012340056"], confirm_max_usd=0.25)
-    assert started_bldg["data"]["quoted_only"] is False
+        companies = dp.search_companies(state="OH", naics="238220", limit=5)
+        self.assertEqual(companies["data"][0]["id"], SAMPLE_UUID_1)
 
-    rec = dp.get_record(SAMPLE_UUID_1)
-    assert rec["data"]["name"] == "Buckeye Climate Control LLC"
-    ev = dp.get_record_evidence(SAMPLE_UUID_1)
-    assert len(ev["data"]["evidence"]) == 1
+        buildings = dp.search_buildings("bk", min_units=20, loan_due_by=2027, loan_holder="bank")
+        self.assertEqual(buildings["data"][0]["borough"], "BK")
 
-    pages = dp.fetch_company_pages([SAMPLE_UUID_1, "buckeyeclimate.example"], paths=["/", "/about"], force_refresh=True)
-    assert pages["data"]["count"] == 1
+        quote = dp.research_building_owners(["3012340056"])
+        self.assertIs(quote["data"]["quoted_only"], True)
+        started_bldg = dp.research_building_owners(["3012340056"], confirm_max_usd=0.05)
+        self.assertIs(started_bldg["data"]["quoted_only"], False)
 
-    matched = dp.match_company_list(csv="name,domain\nBuckeye,buckeyeclimate.example\n", watch=True, project_name="Ohio")
-    assert matched["data"]["matched_count"] == 1
-    assert matched["data"]["cost_usd"] == 0.05
+        rec = dp.get_record(SAMPLE_UUID_1)
+        self.assertEqual(rec["data"]["name"], "Buckeye Climate Control LLC")
+        ev = dp.get_record_evidence(SAMPLE_UUID_1)
+        self.assertEqual(len(ev["data"]["evidence"]), 1)
 
-    owner = dp.find_owner(SAMPLE_UUID_1)
-    assert owner["phone"] == "+16145550199"
-    contact = dp.find_contact(SAMPLE_UUID_1, person="Jane Kowalski", role="CFO")
-    assert contact["person"]["role"] == "CFO"
+        pages = dp.fetch_company_pages([SAMPLE_UUID_1, "buckeyeclimate.example"], paths=["/", "/about"], force_refresh=True)
+        self.assertEqual(pages["data"]["count"], 1)
 
-    research = dp.research_company(SAMPLE_UUID_1, poll=True, poll_interval_sec=0.02)
-    assert research["data"]["status"] == "done"
-    assert research["data"]["fields"]["owner_name"]["value"] == "Martin Kowalski"
+        matched = dp.match_company_list(csv="name,domain\nBuckeye,buckeyeclimate.example\n", watch=True, project_name="Ohio")
+        self.assertEqual(matched["data"]["matched_count"], 1)
+        self.assertEqual(matched["data"]["cost_usd"], 0.05)
 
-    assert dp.annotate_companies(company_id=SAMPLE_UUID_1, score=93, verdict="priority", rationale="Strong fit")["data"]["ok"] is True
-    assert dp.watch_companies([SAMPLE_UUID_1], project_name="Ohio")["data"]["watched_count"] == 1
-    assert dp.what_changed(days=7)["data"]["changed_count"] == 1
+        owner = dp.find_owner(SAMPLE_UUID_1)
+        self.assertEqual(owner["phone"], "+16145550199")
+        self.assertEqual(owner["cost_usd"], 0.09)
+        contact = dp.find_contact(SAMPLE_UUID_1, person="Jane Kowalski", role="CFO")
+        self.assertEqual(contact["person"]["role"], "CFO")
+        self.assertEqual(contact["cost_usd"], 0.09)
 
-    assert len(dp.list_watch_webhooks()["data"]["webhooks"]) == 1
-    created_wh = dp.create_watch_webhook("https://hooks.example.com/dp", name="Alerts")
-    assert created_wh["data"]["webhook"]["id"] == "wh_2"
-    assert dp.delete_watch_webhook("wh_2")["data"]["deleted"] is True
+        research = dp.research_company(SAMPLE_UUID_1, poll=True, poll_interval_sec=0.02)
+        self.assertEqual(research["data"]["status"], "done")
+        self.assertEqual(research["data"]["fields"]["owner_name"]["value"], "Martin Kowalski")
 
-    assert dp.list_blocklist()["data"]["count"] == 1
-    assert dp.add_blocklist(["competitor.example"], reason="nda")["data"]["added"] == 1
-    assert dp.remove_blocklist(domain="competitor.example")["data"]["removed"] == 1
+        self.assertIs(dp.annotate_companies(company_id=SAMPLE_UUID_1, score=93, verdict="priority", rationale="Strong fit")["data"]["ok"], True)
+        self.assertEqual(dp.watch_companies([SAMPLE_UUID_1], project_name="Ohio")["data"]["watched_count"], 1)
+        self.assertEqual(dp.what_changed(days=7)["data"]["changed_count"], 1)
 
-    assert dp.avery_status()["data"]["warm_yes_pending"] == 1
-    assert dp.avery_reach_out(company_id=SAMPLE_UUID_1, intent="acquisition")["data"]["action"] == "reach_out"
-    assert dp.avery_accept_intro("conv_123")["data"]["cost_usd"] == 25.0
+        self.assertEqual(len(dp.list_watch_webhooks()["data"]["webhooks"]), 1)
+        created_wh = dp.create_watch_webhook("https://hooks.example.com/dp", name="Alerts")
+        self.assertEqual(created_wh["data"]["webhook"]["id"], "wh_2")
+        self.assertIs(dp.delete_watch_webhook("wh_2")["data"]["deleted"], True)
 
-    depleted = Dealport("dp_depleted_key", base_url=base_url)
-    with pytest.raises(DealportError) as exc_info:
-        depleted.find_owner(SAMPLE_UUID_1)
-    assert exc_info.value.status == 402
-    assert exc_info.value.is_insufficient_balance is True
-    assert exc_info.value.code == "insufficient_balance"
+        self.assertEqual(dp.list_blocklist()["data"]["count"], 1)
+        self.assertEqual(dp.add_blocklist(["competitor.example"], reason="nda")["data"]["added"], 1)
+        self.assertEqual(dp.remove_blocklist(domain="competitor.example")["data"]["removed"], 1)
+
+        self.assertEqual(dp.avery_status()["data"]["warm_yes_pending"], 1)
+        reach_out_res = dp.avery_reach_out(company_id=SAMPLE_UUID_1, intent="acquisition")
+        self.assertEqual(reach_out_res["data"]["action"], "reach_out")
+        self.assertEqual(reach_out_res["data"]["cost_usd"], 0.02)
+        self.assertEqual(dp.avery_accept_intro("conv_123")["data"]["cost_usd"], 25.0)
+
+        depleted = Dealport("dp_depleted_key", base_url=base_url)
+        with self.assertRaises(DealportError) as ctx:
+            depleted.find_owner(SAMPLE_UUID_1)
+        self.assertEqual(ctx.exception.status, 402)
+        self.assertIs(ctx.exception.is_insufficient_balance, True)
+        self.assertEqual(ctx.exception.code, "insufficient_balance")
+
+    def test_sdk_playbooks_and_projects_lifecycle(self) -> None:
+        dp = Dealport("dp_live_py_sdk", base_url=self.api["base_url"])
+
+        self.assertEqual(len(dp.playbooks.list()["data"]["workspace_playbooks"]), 1)
+        self.assertEqual(dp.playbooks.get("commercial_hvac")["data"]["library_playbooks"][0]["template_key"], "commercial_hvac")
+        saved_pb = dp.playbooks.save(
+            name="Py Playbook",
+            template_key="commercial_hvac",
+            rules=[{"label": "Independent", "required": True}],
+            ranking_factors=[{"label": "Scale", "weight": 20}],
+            fields=[{"key": "tech_count", "type": "number"}],
+            field_checks=[{"field": "tech_count", "op": "gte", "value": 15}],
+            change_note="Initial rubric",
+            apply_to_project_id=SAMPLE_UUID_2,
+        )
+        self.assertEqual(saved_pb["data"]["version_number"], 3)
+        self.assertEqual(saved_pb["data"]["applied_project_id"], SAMPLE_UUID_2)
+
+        self.assertEqual(dp.projects.list()["data"][0]["project_id"], SAMPLE_UUID_2)
+        self.assertEqual(dp.projects.leads(SAMPLE_UUID_2, show="all")["data"]["showing"], "all")
+        created_proj = dp.projects.create(
+            "Py Rollup",
+            template_key="commercial_hvac",
+            company_search={"state": "oh", "naics": ["238220"], "independent": True},
+            weekly_quota=25,
+            monthly_budget_usd=None,
+            idempotency_key="py_idem_1",
+        )
+        self.assertEqual(created_proj["data"]["project_id"], SAMPLE_UUID_2)
+        self.assertEqual(self.api["requests"][-1]["idempotency_key"], "py_idem_1")
+        self.assertIsNone(self.api["requests"][-1]["body"]["monthly_budget_usd"])
+        self.assertEqual(self.api["requests"][-1]["body"]["company_search"]["state"], "OH")
+
+        self.assertEqual(dp.projects.source(SAMPLE_UUID_2)["data"]["weekly_quota"], 25)
+        self.assertIsNone(dp.projects.source(SAMPLE_UUID_2, weekly_quota=40, monthly_budget_usd=None)["data"]["monthly_budget_usd"])
+        self.assertIs(dp.projects.run(SAMPLE_UUID_2, count=10)["data"]["quoted_only"], True)
+        started_run = dp.projects.run(SAMPLE_UUID_2, count=10, confirm_max_usd=0.50)
+        self.assertEqual(started_run["data"]["batch_id"], "batch_py_001")
+        self.assertEqual(dp.projects.run_status(SAMPLE_UUID_2, "batch_py_001")["data"]["qualified_count"], 4)
+
+    def test_cli_credentials_0600_safety_gates_and_exit_codes(self) -> None:
+        base_url = self.api["base_url"]
+        cfg_dir = self.tmp_dir / "cfg"
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+
+        self.assertEqual(
+            run_cli(["login", "--key", "dp_live_cli_1", "--api-url", base_url], config_dir=cfg_dir, env={}, stdout=out_lines.append, stderr=err_lines.append),
+            0,
+        )
+        cred_path = get_credentials_path(config_dir=cfg_dir, env={})
+        self.assertTrue(cred_path.is_file())
+        self.assertEqual(stat.S_IMODE(cred_path.stat().st_mode), 0o600)
+        self.assertEqual(read_stored_credentials(config_dir=cfg_dir, env={})["apiKey"], "dp_live_cli_1")
+
+        bal_out: list[str] = []
+        self.assertEqual(run_cli(["balance"], config_dir=cfg_dir, env={}, stdout=bal_out.append), 0)
+        self.assertIn("$4.75 available", "\n".join(bal_out))
+
+        # Avery mutations require --yes
+        blocked_err: list[str] = []
+        before_count = len(self.api["requests"])
+        self.assertEqual(run_cli(["avery", "reach-out", "--company", SAMPLE_UUID_1], config_dir=cfg_dir, env={}, stderr=blocked_err.append), 1)
+        self.assertEqual(len(self.api["requests"]), before_count)
+        self.assertIn("--yes", "\n".join(blocked_err))
+
+        self.assertEqual(run_cli(["avery", "reach-out", "--company", SAMPLE_UUID_1, "--yes", "--json"], config_dir=cfg_dir, env={}, stdout=[].append), 0)
+
+        # HTTP 402 returns exit code 2
+        depleted_err: list[str] = []
+        self.assertEqual(run_cli(["owner", SAMPLE_UUID_1, "--key", "dp_depleted_key", "--api-url", base_url], env={}, stderr=depleted_err.append), 2)
+        self.assertIn("insufficient_balance", "\n".join(depleted_err))
+
+        # MCP config print
+        mcp_out: list[str] = []
+        self.assertEqual(run_cli(["mcp", "json"], env={}, stdout=mcp_out.append), 0)
+        self.assertEqual(json.loads("\n".join(mcp_out))["mcpServers"]["dealport"]["url"], MCP_SERVER_URL)
+
+        self.assertEqual(run_cli(["logout"], config_dir=cfg_dir, env={}, stdout=[].append), 0)
+        self.assertIs(clear_stored_credentials(config_dir=cfg_dir, env={}), False)
+
+    def test_cli_playbooks_and_projects_commands(self) -> None:
+        env = {"DP_API_KEY": "dp_live_cli_2", "DP_API_URL": self.api["base_url"]}
+
+        ver_out: list[str] = []
+        self.assertEqual(run_cli(["--version"], env={}, stdout=ver_out.append), 0)
+        self.assertEqual(ver_out, ["0.1.3"])
+
+        pb_out: list[str] = []
+        self.assertEqual(run_cli(["playbooks", "list"], env=env, stdout=pb_out.append), 0)
+        self.assertIn("Library Playbooks: 1", "\n".join(pb_out))
+
+        pb_get_out: list[str] = []
+        self.assertEqual(run_cli(["playbooks", "get", "commercial_hvac", "--json"], env=env, stdout=pb_get_out.append), 0)
+        self.assertEqual(json.loads("\n".join(pb_get_out))["data"]["library_playbooks"][0]["template_key"], "commercial_hvac")
+
+        pb_save_out: list[str] = []
+        self.assertEqual(
+            run_cli(
+                [
+                    "playbooks",
+                    "save",
+                    "--name",
+                    "CLI Rubric",
+                    "--rule-json",
+                    '{"label":"B2B","required":true}',
+                    "--factor-json",
+                    '{"label":"Tenure","weight":15}',
+                ],
+                env=env,
+                stdout=pb_save_out.append,
+            ),
+            0,
+        )
+        self.assertIn('Saved Playbook "CLI Rubric" v3', "\n".join(pb_save_out))
+
+        proj_list_out: list[str] = []
+        self.assertEqual(run_cli(["projects", "list"], env=env, stdout=proj_list_out.append), 0)
+        self.assertIn("Projects: 1", "\n".join(proj_list_out))
+
+        proj_leads_out: list[str] = []
+        self.assertEqual(run_cli(["projects", "leads", SAMPLE_UUID_2, "--show", "qualified", "--json"], env=env, stdout=proj_leads_out.append), 0)
+        self.assertEqual(json.loads("\n".join(proj_leads_out))["data"]["total"], 1)
+
+        proj_create_out: list[str] = []
+        self.assertEqual(
+            run_cli(
+                [
+                    "projects",
+                    "create",
+                    "--name",
+                    "CLI Project",
+                    "--state",
+                    "OH",
+                    "--naics",
+                    "238220",
+                    "--weekly-quota",
+                    "20",
+                    "--monthly-budget-usd",
+                    "60",
+                ],
+                env=env,
+                stdout=proj_create_out.append,
+            ),
+            0,
+        )
+        self.assertIn('Project "CLI Project"', "\n".join(proj_create_out))
+
+        proj_src_get: list[str] = []
+        self.assertEqual(run_cli(["projects", "source", SAMPLE_UUID_2, "--json"], env=env, stdout=proj_src_get.append), 0)
+        self.assertEqual(json.loads("\n".join(proj_src_get))["data"]["cadence"], "weekly")
+
+        proj_src_patch: list[str] = []
+        self.assertEqual(
+            run_cli(
+                ["projects", "source", SAMPLE_UUID_2, "--weekly-quota", "35", "--monthly-budget-usd", "null", "--json"],
+                env=env,
+                stdout=proj_src_patch.append,
+            ),
+            0,
+        )
+        self.assertIsNone(json.loads("\n".join(proj_src_patch))["data"]["monthly_budget_usd"])
+
+        proj_run_quote: list[str] = []
+        self.assertEqual(run_cli(["projects", "run", SAMPLE_UUID_2, "--count", "10", "--json"], env=env, stdout=proj_run_quote.append), 0)
+        self.assertIs(json.loads("\n".join(proj_run_quote))["data"]["quoted_only"], True)
+
+        proj_run_start: list[str] = []
+        self.assertEqual(
+            run_cli(
+                ["projects", "run", SAMPLE_UUID_2, "--count", "10", "--confirm-max-usd", "0.50", "--json"],
+                env=env,
+                stdout=proj_run_start.append,
+            ),
+            0,
+        )
+        self.assertEqual(json.loads("\n".join(proj_run_start))["data"]["batch_id"], "batch_py_001")
+
+        proj_status_out: list[str] = []
+        self.assertEqual(
+            run_cli(
+                ["projects", "run-status", SAMPLE_UUID_2, "batch_py_001", "--json"],
+                env=env,
+                stdout=proj_status_out.append,
+            ),
+            0,
+        )
+        self.assertEqual(json.loads("\n".join(proj_status_out))["data"]["qualified_count"], 4)
+
+    def test_agent_tool_adapters_openai_anthropic_and_callables(self) -> None:
+        dp = Dealport("dp_live_tools", base_url=self.api["base_url"])
+
+        oa_default = openai_tools()
+        oa_names = {t["function"]["name"] for t in oa_default}
+        self.assertIn("preview_companies", oa_names)
+        self.assertIn("find_owner", oa_names)
+        self.assertIn("list_playbooks", oa_names)
+        self.assertIn("save_playbook", oa_names)
+        self.assertIn("create_project", oa_names)
+        self.assertIn("run_project", oa_names)
+        self.assertIn("project_run_status", oa_names)
+        self.assertIn("avery_status", oa_names)
+        self.assertNotIn("avery_reach_out", oa_names)  # opt-in safety default
+
+        oa_with_avery = openai_tools(include_avery_mutations=True)
+        self.assertIn("avery_reach_out", {t["function"]["name"] for t in oa_with_avery})
+
+        oa_free_only = openai_tools(include_paid=False)
+        free_names = {t["function"]["name"] for t in oa_free_only}
+        self.assertIn("preview_companies", free_names)
+        self.assertIn("annotate_companies", free_names)
+        self.assertIn("list_playbooks", free_names)
+        self.assertIn("create_project", free_names)
+        self.assertNotIn("search_companies", free_names)
+        self.assertNotIn("run_project", free_names)
+
+        claude_defs = anthropic_tools()
+        self.assertTrue(all("input_schema" in t and t["input_schema"]["type"] == "object" for t in claude_defs))
+
+        # Execute via dispatch_tool_call with JSON string (OpenAI format) and dict (Anthropic format)
+        prev_res = dispatch_tool_call(dp, "preview_companies", '{"state": "OH", "independent": true}')
+        self.assertEqual(prev_res["matching_count"], 1420)
+        rec_res = dispatch_tool_call(dp, "get_record", {"record_id": SAMPLE_UUID_1})
+        self.assertEqual(rec_res["data"]["id"], SAMPLE_UUID_1)
+        pb_res = dispatch_tool_call(dp, "list_playbooks", "{}")
+        self.assertEqual(len(pb_res["data"]["library_playbooks"]), 1)
+        run_status_res = dispatch_tool_call(dp, "project_run_status", {"project_id": SAMPLE_UUID_2, "batch_id": "batch_py_001"})
+        self.assertEqual(run_status_res["data"]["status"], "done")
+
+        # Inspectable typed callables for OpenAI Agents SDK / Agno / CrewAI / LangChain
+        fns = {fn.__name__: fn for fn in as_callables(dp)}
+        find_owner_fn = fns["find_owner"]
+        sig = inspect.signature(find_owner_fn)
+        self.assertEqual(list(sig.parameters.keys()), ["company_id", "person"])
+        self.assertIs(sig.parameters["company_id"].default, inspect.Parameter.empty)
+        self.assertIsNone(sig.parameters["person"].default)
+
+        live_owner = find_owner_fn(SAMPLE_UUID_1, person="Martin Kowalski")
+        self.assertEqual(live_owner["email"], "mkowalski@buckeyeclimate.example")
 
 
-def test_cli_credentials_0600_safety_gates_and_exit_codes(mock_dealport_api: dict[str, Any], tmp_path: Path) -> None:
-    base_url = mock_dealport_api["base_url"]
-    cfg_dir = tmp_path / "cfg"
-    out_lines: list[str] = []
-    err_lines: list[str] = []
-
-    assert run_cli(["login", "--key", "dp_live_cli_1", "--api-url", base_url], config_dir=cfg_dir, env={}, stdout=out_lines.append, stderr=err_lines.append) == 0
-    cred_path = get_credentials_path(config_dir=cfg_dir, env={})
-    assert cred_path.is_file()
-    assert stat.S_IMODE(cred_path.stat().st_mode) == 0o600
-    assert read_stored_credentials(config_dir=cfg_dir, env={})["apiKey"] == "dp_live_cli_1"
-
-    bal_out: list[str] = []
-    assert run_cli(["balance"], config_dir=cfg_dir, env={}, stdout=bal_out.append) == 0
-    assert "$4.75 available" in "\n".join(bal_out)
-
-    # Avery mutations require --yes
-    blocked_err: list[str] = []
-    before_count = len(mock_dealport_api["requests"])
-    assert run_cli(["avery", "reach-out", "--company", SAMPLE_UUID_1], config_dir=cfg_dir, env={}, stderr=blocked_err.append) == 1
-    assert len(mock_dealport_api["requests"]) == before_count
-    assert "--yes" in "\n".join(blocked_err)
-
-    assert run_cli(["avery", "reach-out", "--company", SAMPLE_UUID_1, "--yes", "--json"], config_dir=cfg_dir, env={}, stdout=[].append) == 0
-
-    # HTTP 402 returns exit code 2
-    depleted_err: list[str] = []
-    assert run_cli(["owner", SAMPLE_UUID_1, "--key", "dp_depleted_key", "--api-url", base_url], env={}, stderr=depleted_err.append) == 2
-    assert "insufficient_balance" in "\n".join(depleted_err)
-
-    # MCP config print
-    mcp_out: list[str] = []
-    assert run_cli(["mcp", "json"], env={}, stdout=mcp_out.append) == 0
-    assert json.loads("\n".join(mcp_out))["mcpServers"]["dealport"]["url"] == MCP_SERVER_URL
-
-    assert run_cli(["logout"], config_dir=cfg_dir, env={}, stdout=[].append) == 0
-    assert clear_stored_credentials(config_dir=cfg_dir, env={}) is False
-
-
-def test_agent_tool_adapters_openai_anthropic_and_callables(mock_dealport_api: dict[str, Any]) -> None:
-    base_url = mock_dealport_api["base_url"]
-    dp = Dealport("dp_live_tools", base_url=base_url)
-
-    oa_default = openai_tools()
-    oa_names = {t["function"]["name"] for t in oa_default}
-    assert "preview_companies" in oa_names
-    assert "find_owner" in oa_names
-    assert "avery_status" in oa_names
-    assert "avery_reach_out" not in oa_names  # opt-in safety default
-
-    oa_with_avery = openai_tools(include_avery_mutations=True)
-    assert "avery_reach_out" in {t["function"]["name"] for t in oa_with_avery}
-
-    oa_free_only = openai_tools(include_paid=False)
-    free_names = {t["function"]["name"] for t in oa_free_only}
-    assert "preview_companies" in free_names
-    assert "annotate_companies" in free_names
-    assert "search_companies" not in free_names
-
-    claude_defs = anthropic_tools()
-    assert all("input_schema" in t and t["input_schema"]["type"] == "object" for t in claude_defs)
-
-    # Execute via dispatch_tool_call with JSON string (OpenAI format) and dict (Anthropic format)
-    prev_res = dispatch_tool_call(dp, "preview_companies", '{"state": "OH", "independent": true}')
-    assert prev_res["matching_count"] == 1420
-    rec_res = dispatch_tool_call(dp, "get_record", {"record_id": SAMPLE_UUID_1})
-    assert rec_res["data"]["id"] == SAMPLE_UUID_1
-
-    # Inspectable typed callables for OpenAI Agents SDK / Agno / CrewAI / LangChain
-    fns = {fn.__name__: fn for fn in as_callables(dp)}
-    find_owner_fn = fns["find_owner"]
-    sig = inspect.signature(find_owner_fn)
-    assert list(sig.parameters.keys()) == ["company_id", "person"]
-    assert sig.parameters["company_id"].default is inspect.Parameter.empty
-    assert sig.parameters["person"].default is None
-
-    live_owner = find_owner_fn(SAMPLE_UUID_1, person="Martin Kowalski")
-    assert live_owner["email"] == "mkowalski@buckeyeclimate.example"
+if __name__ == "__main__":
+    unittest.main()

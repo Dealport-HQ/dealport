@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  node:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -24,11 +24,36 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Run test suite
-        run: node --test
+      - name: Run Node CLI and SDK test suite
+        run: npm test
 
       - name: Verify npm tarball contents
         run: npm pack --dry-run
 
       - name: Check whitespace and formatting
         run: git diff --check
+
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run zero-dependency Python SDK, CLI, and tool adapter suite
+        run: python -m unittest discover -s python/tests -v
+
+      - name: Install Python package and verify CLI entrypoint version lockstep
+        run: |
+          python -m pip install --no-build-isolation --no-deps -e ./python
+          pkg_ver="$(python -c "import json; print(json.load(open('package.json'))['version'])")"
+          py_ver="$(dealport --version)"
+          test "$pkg_ver" = "$py_ver"

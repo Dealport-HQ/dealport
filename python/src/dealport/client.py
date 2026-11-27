@@ -16,8 +16,10 @@ from typing import Any, Callable, Mapping, Sequence
 DEFAULT_BASE_URL = "https://app.dealport.com"
 MCP_SERVER_URL = "https://app.dealport.com/api/mcp"
 LLMS_TXT_URL = "https://app.dealport.com/llms.txt"
+SDK_VERSION = "0.1.3"
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+_UNSET = object()
 
 
 class DealportError(Exception):
@@ -297,6 +299,62 @@ def _filters_to_query_string(normalized: Mapping[str, Any]) -> str:
     return urllib.parse.urlencode(pairs)
 
 
+class _PlaybooksNamespace:
+    def __init__(self, client: Dealport) -> None:
+        self._client = client
+
+    def list(self, *, playbook_id: str | None = None) -> dict[str, Any]:
+        return self._client.list_playbooks(playbook_id=playbook_id)
+
+    def get(self, playbook_id: str) -> dict[str, Any]:
+        return self._client.get_playbook(playbook_id)
+
+    def save(self, **kwargs: Any) -> dict[str, Any]:
+        return self._client.save_playbook(**kwargs)
+
+
+class _ProjectsNamespace:
+    def __init__(self, client: Dealport) -> None:
+        self._client = client
+
+    def list(self) -> dict[str, Any]:
+        return self._client.list_projects()
+
+    def leads(
+        self,
+        project_id: str,
+        *,
+        show: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> dict[str, Any]:
+        return self._client.project_leads(project_id, show=show, limit=limit, offset=offset)
+
+    def create(self, name: str, **kwargs: Any) -> dict[str, Any]:
+        return self._client.create_project(name, **kwargs)
+
+    def source(self, project_id: str, **kwargs: Any) -> dict[str, Any]:
+        return self._client.project_source(project_id, **kwargs)
+
+    def run(
+        self,
+        project_id: str,
+        *,
+        count: int | None = None,
+        confirm_max_usd: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        return self._client.run_project(
+            project_id,
+            count=count,
+            confirm_max_usd=confirm_max_usd,
+            idempotency_key=idempotency_key,
+        )
+
+    def run_status(self, project_id: str, batch_id: str) -> dict[str, Any]:
+        return self._client.project_run_status(project_id, batch_id)
+
+
 class Dealport:
     """Official synchronous Dealport REST API client using Python's standard library."""
 
@@ -317,6 +375,8 @@ class Dealport:
         self.base_url = str(raw_base).strip().rstrip("/") or DEFAULT_BASE_URL
         self.timeout_sec = float(timeout_sec) if timeout_sec > 0 else 60.0
         self._opener = opener or urllib.request.urlopen
+        self.playbooks = _PlaybooksNamespace(self)
+        self.projects = _ProjectsNamespace(self)
 
     def request(
         self,
@@ -332,12 +392,12 @@ class Dealport:
             raise DealportError(
                 status=401,
                 code="missing_api_key",
-                message="Missing Dealport API key. Run `dealport login --key dp_live_...` or set DP_API_KEY.",
+                message="Missing Dealport API key. Run `dealport login --key dp_live_...` (create one at https://app.dealport.com/connect?tab=keys) or set DP_API_KEY.",
             )
 
         req_headers: dict[str, str] = {
             "Accept": "application/json",
-            "User-Agent": "dealport-python/0.1.2",
+            "User-Agent": f"dealport-python/{SDK_VERSION}",
         }
         if self.api_key:
             req_headers["Authorization"] = f"Bearer {self.api_key}"
@@ -746,6 +806,55 @@ class Dealport:
         ids = _clean_csv_list(company_ids) or []
         return self.request("/api/v1/annotations", method="DELETE", body={"company_ids": ids})
 
+    def list_playbooks(self, *, playbook_id: str | None = None) -> dict[str, Any]:
+        if isinstance(playbook_id, str) and playbook_id.strip():
+            qs = urllib.parse.urlencode([("playbook_id", playbook_id.strip())])
+            return self.request(f"/api/v1/playbooks?{qs}")
+        return self.request("/api/v1/playbooks")
+
+    def get_playbook(self, playbook_id: str) -> dict[str, Any]:
+        if not isinstance(playbook_id, str) or not playbook_id.strip():
+            raise DealportError(status=400, code="bad_request", message="playbook_id is required.")
+        qs = urllib.parse.urlencode([("playbook_id", playbook_id.strip())])
+        return self.request(f"/api/v1/playbooks?{qs}")
+
+    def save_playbook(
+        self,
+        *,
+        name: str | None = None,
+        purpose: str | None = None,
+        template_key: str | None = None,
+        solution_version_id: str | None = None,
+        rules: Sequence[Mapping[str, Any]] | None = None,
+        ranking_factors: Sequence[Mapping[str, Any]] | None = None,
+        fields: Sequence[Mapping[str, Any]] | None = None,
+        field_checks: Sequence[Mapping[str, Any]] | None = None,
+        change_note: str | None = None,
+        apply_to_project_id: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if name is not None:
+            body["name"] = str(name)
+        if purpose is not None:
+            body["purpose"] = str(purpose)
+        if template_key is not None:
+            body["template_key"] = str(template_key)
+        if solution_version_id is not None:
+            body["solution_version_id"] = str(solution_version_id)
+        if rules is not None:
+            body["rules"] = [dict(r) for r in rules]
+        if ranking_factors is not None:
+            body["ranking_factors"] = [dict(f) for f in ranking_factors]
+        if fields is not None:
+            body["fields"] = [dict(f) for f in fields]
+        if field_checks is not None:
+            body["field_checks"] = [dict(c) for c in field_checks]
+        if change_note is not None:
+            body["change_note"] = str(change_note)
+        if apply_to_project_id is not None:
+            body["apply_to_project_id"] = str(apply_to_project_id)
+        return self.request("/api/v1/playbooks", method="POST", body=body)
+
     def list_projects(self) -> dict[str, Any]:
         return self.request("/api/v1/projects")
 
@@ -769,6 +878,206 @@ class Dealport:
         qs = urllib.parse.urlencode(query)
         encoded = urllib.parse.quote(project_id.strip(), safe="")
         return self.request(f"/api/v1/projects/{encoded}/leads{f'?{qs}' if qs else ''}")
+
+    def create_project(
+        self,
+        name: str,
+        *,
+        goal: str | None = None,
+        template_key: str | None = None,
+        solution_version_id: str | None = None,
+        rules: Sequence[Mapping[str, Any]] | None = None,
+        ranking_factors: Sequence[Mapping[str, Any]] | None = None,
+        fields: Sequence[Mapping[str, Any]] | None = None,
+        field_checks: Sequence[Mapping[str, Any]] | None = None,
+        company_search: Mapping[str, Any] | None = None,
+        property_search: Mapping[str, Any] | None = None,
+        enabled: bool | None = None,
+        weekly_quota: int | None = None,
+        cadence: str | None = None,
+        monday_of_month: int | None = None,
+        recheck: bool | None = None,
+        monthly_budget_usd: float | None | object = _UNSET,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(name, str) or not name.strip():
+            raise DealportError(status=400, code="bad_request", message="name is required.")
+        body: dict[str, Any] = {"name": name.strip()}
+        if goal is not None:
+            body["goal"] = str(goal)
+        if template_key is not None:
+            body["template_key"] = str(template_key)
+        if solution_version_id is not None:
+            body["solution_version_id"] = str(solution_version_id)
+        if rules is not None:
+            body["rules"] = [dict(r) for r in rules]
+        if ranking_factors is not None:
+            body["ranking_factors"] = [dict(f) for f in ranking_factors]
+        if fields is not None:
+            body["fields"] = [dict(f) for f in fields]
+        if field_checks is not None:
+            body["field_checks"] = [dict(c) for c in field_checks]
+        if company_search is not None:
+            normalized_search = normalize_company_filters(company_search)
+            if normalized_search:
+                body["company_search"] = normalized_search
+        if property_search is not None:
+            body["property_search"] = dict(property_search)
+        if isinstance(enabled, bool):
+            body["enabled"] = enabled
+        if weekly_quota is not None:
+            body["weekly_quota"] = int(weekly_quota)
+        if cadence:
+            body["cadence"] = str(cadence)
+        if monday_of_month is not None:
+            body["monday_of_month"] = int(monday_of_month)
+        if isinstance(recheck, bool):
+            body["recheck"] = recheck
+        if monthly_budget_usd is not _UNSET:
+            body["monthly_budget_usd"] = None if monthly_budget_usd is None else float(monthly_budget_usd)  # type: ignore[arg-type]
+        headers: dict[str, str] | None = None
+        if idempotency_key:
+            body["idempotency_key"] = str(idempotency_key)
+            headers = {"Idempotency-Key": str(idempotency_key)}
+        return self.request("/api/v1/projects", method="POST", body=body, headers=headers)
+
+    def _build_project_source_patch(
+        self,
+        *,
+        solution_version_id: str | None = None,
+        company_search: Mapping[str, Any] | None = None,
+        property_search: Mapping[str, Any] | None = None,
+        enabled: bool | None = None,
+        weekly_quota: int | None = None,
+        cadence: str | None = None,
+        monday_of_month: int | None = None,
+        recheck: bool | None = None,
+        monthly_budget_usd: float | None | object = _UNSET,
+    ) -> dict[str, Any]:
+        patch: dict[str, Any] = {}
+        if solution_version_id is not None:
+            patch["solution_version_id"] = str(solution_version_id)
+        if company_search is not None:
+            normalized_search = normalize_company_filters(company_search)
+            if normalized_search:
+                patch["company_search"] = normalized_search
+        if property_search is not None:
+            patch["property_search"] = dict(property_search)
+        if isinstance(enabled, bool):
+            patch["enabled"] = enabled
+        if weekly_quota is not None:
+            patch["weekly_quota"] = int(weekly_quota)
+        if cadence:
+            patch["cadence"] = str(cadence)
+        if monday_of_month is not None:
+            patch["monday_of_month"] = int(monday_of_month)
+        if isinstance(recheck, bool):
+            patch["recheck"] = recheck
+        if monthly_budget_usd is not _UNSET:
+            patch["monthly_budget_usd"] = None if monthly_budget_usd is None else float(monthly_budget_usd)  # type: ignore[arg-type]
+        return patch
+
+    def get_project_source(self, project_id: str) -> dict[str, Any]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise DealportError(status=400, code="bad_request", message="project_id is required.")
+        encoded = urllib.parse.quote(project_id.strip(), safe="")
+        return self.request(f"/api/v1/projects/{encoded}/source")
+
+    def update_project_source(
+        self,
+        project_id: str,
+        *,
+        solution_version_id: str | None = None,
+        company_search: Mapping[str, Any] | None = None,
+        property_search: Mapping[str, Any] | None = None,
+        enabled: bool | None = None,
+        weekly_quota: int | None = None,
+        cadence: str | None = None,
+        monday_of_month: int | None = None,
+        recheck: bool | None = None,
+        monthly_budget_usd: float | None | object = _UNSET,
+    ) -> dict[str, Any]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise DealportError(status=400, code="bad_request", message="project_id is required.")
+        patch = self._build_project_source_patch(
+            solution_version_id=solution_version_id,
+            company_search=company_search,
+            property_search=property_search,
+            enabled=enabled,
+            weekly_quota=weekly_quota,
+            cadence=cadence,
+            monday_of_month=monday_of_month,
+            recheck=recheck,
+            monthly_budget_usd=monthly_budget_usd,
+        )
+        encoded = urllib.parse.quote(project_id.strip(), safe="")
+        return self.request(f"/api/v1/projects/{encoded}/source", method="PATCH", body=patch)
+
+    def project_source(
+        self,
+        project_id: str,
+        *,
+        solution_version_id: str | None = None,
+        company_search: Mapping[str, Any] | None = None,
+        property_search: Mapping[str, Any] | None = None,
+        enabled: bool | None = None,
+        weekly_quota: int | None = None,
+        cadence: str | None = None,
+        monday_of_month: int | None = None,
+        recheck: bool | None = None,
+        monthly_budget_usd: float | None | object = _UNSET,
+    ) -> dict[str, Any]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise DealportError(status=400, code="bad_request", message="project_id is required.")
+        patch = self._build_project_source_patch(
+            solution_version_id=solution_version_id,
+            company_search=company_search,
+            property_search=property_search,
+            enabled=enabled,
+            weekly_quota=weekly_quota,
+            cadence=cadence,
+            monday_of_month=monday_of_month,
+            recheck=recheck,
+            monthly_budget_usd=monthly_budget_usd,
+        )
+        encoded = urllib.parse.quote(project_id.strip(), safe="")
+        if not patch:
+            return self.request(f"/api/v1/projects/{encoded}/source")
+        return self.request(f"/api/v1/projects/{encoded}/source", method="PATCH", body=patch)
+
+    def run_project(
+        self,
+        project_id: str,
+        *,
+        count: int | None = None,
+        confirm_max_usd: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise DealportError(status=400, code="bad_request", message="project_id is required.")
+        body: dict[str, Any] = {}
+        if count is not None:
+            body["count"] = int(count)
+        if confirm_max_usd is not None:
+            body["confirm_max_usd"] = float(confirm_max_usd)
+        headers: dict[str, str] | None = None
+        if idempotency_key:
+            body["idempotency_key"] = str(idempotency_key)
+            headers = {"Idempotency-Key": str(idempotency_key)}
+        encoded = urllib.parse.quote(project_id.strip(), safe="")
+        return self.request(f"/api/v1/projects/{encoded}/runs", method="POST", body=body, headers=headers)
+
+    def project_run_status(self, project_id: str, batch_id: str) -> dict[str, Any]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise DealportError(status=400, code="bad_request", message="project_id is required.")
+        if not isinstance(batch_id, str) or not batch_id.strip():
+            raise DealportError(status=400, code="bad_request", message="batch_id is required.")
+        encoded_pid = urllib.parse.quote(project_id.strip(), safe="")
+        encoded_bid = urllib.parse.quote(batch_id.strip(), safe="")
+        return self.request(f"/api/v1/projects/{encoded_pid}/runs/{encoded_bid}")
+
+    def get_project_run_status(self, project_id: str, batch_id: str) -> dict[str, Any]:
+        return self.project_run_status(project_id, batch_id)
 
     def watch_companies(
         self,

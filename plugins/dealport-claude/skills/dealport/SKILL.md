@@ -31,7 +31,7 @@ New accounts start with a **$5.00 free balance** on pay-as-you-go billing (no su
 | `find_owner` / `find_contact` | Resolve a company's verified human principal and direct phone & email (`$0.00` on miss) | `$0.09` / verified hit |
 | `research_company` / `get_research` | Start deep cited company investigation (`get_research` polls at `$0.00`) | `$0.50` |
 | `avery_status` | Read active outreach conversations and pending Warm Yes introductions | `$0.00` |
-| `avery_reach_out` | Request outreach by Avery (Dealport's AI outreach specialist) | `$0.02` / email |
+| `avery_reach_out` | Request outreach by Avery (Dealport's AI outreach specialist, up to 150 owners/month self-serve) | `$0.02` / email |
 | `avery_accept_intro` | Accept a double-opt-in Warm Yes owner introduction | `$25.00` |
 
 ## Workflow

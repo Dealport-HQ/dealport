@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+export const VERSION = "0.1.3";
 export const DEFAULT_BASE_URL = "https://app.dealport.com";
 export const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -444,6 +445,23 @@ export class Dealport {
           body: { action: "set_auto_accept", enabled: Boolean(enabled) },
         }),
     };
+
+    this.playbooks = {
+      list: (params = {}) => this.listPlaybooks(params),
+      get: (playbookIdOrInput) => this.getPlaybook(playbookIdOrInput),
+      save: (input = {}) => this.savePlaybook(input),
+    };
+
+    this.projects = {
+      list: () => this.listProjects(),
+      leads: (projectId, params = {}) => this.getProjectLeads(projectId, params),
+      create: (input = {}) => this.createProject(input),
+      source: (projectId, patch) => this.projectSource(projectId, patch),
+      getSource: (projectId) => this.getProjectSource(projectId),
+      updateSource: (projectId, patch = {}) => this.updateProjectSource(projectId, patch),
+      run: (projectId, input = {}) => this.runProject(projectId, input),
+      runStatus: (projectId, batchId) => this.getProjectRunStatus(projectId, batchId),
+    };
   }
 
   async request(path, options = {}) {
@@ -454,12 +472,14 @@ export class Dealport {
       throw new DealportError({
         status: 401,
         code: "missing_api_key",
-        message: "Missing Dealport API key. Run `npx dealport login --key dp_live_...` or set DP_API_KEY.",
+        message:
+          "Missing Dealport API key. Run `npx dealport login --key dp_live_...` (create one at https://app.dealport.com/connect?tab=keys) or set DP_API_KEY.",
       });
     }
 
     const headers = {
       Accept: "application/json",
+      "User-Agent": `dealport-js/${VERSION}`,
       ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
       ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(options.headers ?? {}),
@@ -774,12 +794,70 @@ export class Dealport {
     });
   }
 
+  listPlaybooks(params = {}) {
+    const qs = new URLSearchParams();
+    const playbookId = params?.playbookId ?? params?.playbook_id;
+    if (playbookId) qs.set("playbook_id", String(playbookId).trim());
+    return this.request(`/api/v1/playbooks${qs.toString() ? `?${qs.toString()}` : ""}`);
+  }
+
+  getPlaybook(playbookIdOrInput) {
+    const playbookId =
+      typeof playbookIdOrInput === "string"
+        ? playbookIdOrInput
+        : (playbookIdOrInput?.playbookId ?? playbookIdOrInput?.playbook_id ?? playbookIdOrInput?.id);
+    if (!playbookId || typeof playbookId !== "string" || !playbookId.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "playbookId is required." });
+    }
+    return this.request(`/api/v1/playbooks?playbook_id=${encodeURIComponent(playbookId.trim())}`);
+  }
+
+  savePlaybook(input = {}) {
+    const hasProp = (obj, k) => Boolean(obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, k));
+    const templateKey = hasProp(input, "templateKey")
+      ? input.templateKey
+      : hasProp(input, "template_key")
+        ? input.template_key
+        : input?.template;
+    const solutionVersionId = hasProp(input, "solutionVersionId")
+      ? input.solutionVersionId
+      : hasProp(input, "solution_version_id")
+        ? input.solution_version_id
+        : input?.version;
+    const rankingFactors = input?.rankingFactors ?? input?.ranking_factors;
+    const fieldChecks = input?.fieldChecks ?? input?.field_checks;
+    const changeNote = hasProp(input, "changeNote")
+      ? input.changeNote
+      : hasProp(input, "change_note")
+        ? input.change_note
+        : input?.note;
+    const applyToProjectId = hasProp(input, "applyToProjectId")
+      ? input.applyToProjectId
+      : hasProp(input, "apply_to_project_id")
+        ? input.apply_to_project_id
+        : input?.applyProjectId;
+
+    const body = {
+      ...(input?.name !== undefined ? { name: input.name } : {}),
+      ...(input?.purpose !== undefined ? { purpose: input.purpose } : {}),
+      ...(templateKey !== undefined ? { template_key: templateKey } : {}),
+      ...(solutionVersionId !== undefined ? { solution_version_id: solutionVersionId } : {}),
+      ...(Array.isArray(input?.rules) ? { rules: input.rules } : {}),
+      ...(Array.isArray(rankingFactors) ? { ranking_factors: rankingFactors } : {}),
+      ...(Array.isArray(input?.fields) ? { fields: input.fields } : {}),
+      ...(Array.isArray(fieldChecks) ? { field_checks: fieldChecks } : {}),
+      ...(changeNote !== undefined ? { change_note: changeNote } : {}),
+      ...(applyToProjectId !== undefined ? { apply_to_project_id: applyToProjectId } : {}),
+    };
+    return this.request("/api/v1/playbooks", { method: "POST", body });
+  }
+
   listProjects() {
     return this.request("/api/v1/projects");
   }
 
   getProjectLeads(projectId, params = {}) {
-    if (!projectId || typeof projectId !== "string") {
+    if (!projectId || typeof projectId !== "string" || !projectId.trim()) {
       throw new DealportError({ status: 400, code: "bad_request", message: "projectId is required." });
     }
     const qs = new URLSearchParams();
@@ -789,6 +867,169 @@ export class Dealport {
     return this.request(
       `/api/v1/projects/${encodeURIComponent(projectId.trim())}/leads${qs.toString() ? `?${qs.toString()}` : ""}`,
     );
+  }
+
+  createProject(input = {}) {
+    const name = typeof input === "string" ? input : input?.name;
+    if (!name || typeof name !== "string" || !name.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "Project name is required." });
+    }
+    const opts = typeof input === "object" && input !== null ? input : {};
+    const hasProp = (k) => Object.prototype.hasOwnProperty.call(opts, k);
+    const templateKey = hasProp("templateKey")
+      ? opts.templateKey
+      : hasProp("template_key")
+        ? opts.template_key
+        : opts.template;
+    const solutionVersionId = hasProp("solutionVersionId")
+      ? opts.solutionVersionId
+      : hasProp("solution_version_id")
+        ? opts.solution_version_id
+        : opts.version;
+    const rankingFactors = opts.rankingFactors ?? opts.ranking_factors;
+    const fieldChecks = opts.fieldChecks ?? opts.field_checks;
+    const rawCompanySearch = opts.companySearch ?? opts.company_search;
+    const companySearch =
+      rawCompanySearch && typeof rawCompanySearch === "object"
+        ? normalizeCompanyFilters(rawCompanySearch)
+        : undefined;
+    const hasPropertySearch = hasProp("propertySearch") || hasProp("property_search");
+    const propertySearch = hasProp("propertySearch") ? opts.propertySearch : opts.property_search;
+    const weeklyQuota = opts.weeklyQuota ?? opts.weekly_quota;
+    const mondayOfMonth = opts.mondayOfMonth ?? opts.monday_of_month;
+    const hasMonthlyBudget = hasProp("monthlyBudgetUsd") || hasProp("monthly_budget_usd");
+    const monthlyBudgetUsd = hasProp("monthlyBudgetUsd") ? opts.monthlyBudgetUsd : opts.monthly_budget_usd;
+    const idempotencyKey = opts.idempotencyKey ?? opts.idempotency_key;
+
+    const body = {
+      name: name.trim(),
+      ...(opts.goal !== undefined ? { goal: opts.goal } : {}),
+      ...(templateKey !== undefined ? { template_key: templateKey } : {}),
+      ...(solutionVersionId !== undefined ? { solution_version_id: solutionVersionId } : {}),
+      ...(Array.isArray(opts.rules) ? { rules: opts.rules } : {}),
+      ...(Array.isArray(rankingFactors) ? { ranking_factors: rankingFactors } : {}),
+      ...(Array.isArray(opts.fields) ? { fields: opts.fields } : {}),
+      ...(Array.isArray(fieldChecks) ? { field_checks: fieldChecks } : {}),
+      ...(companySearch && Object.keys(companySearch).length > 0 ? { company_search: companySearch } : {}),
+      ...(hasPropertySearch ? { property_search: propertySearch } : {}),
+      ...(typeof opts.enabled === "boolean" ? { enabled: opts.enabled } : {}),
+      ...(weeklyQuota !== undefined ? { weekly_quota: weeklyQuota } : {}),
+      ...(opts.cadence ? { cadence: opts.cadence } : {}),
+      ...(mondayOfMonth !== undefined ? { monday_of_month: mondayOfMonth } : {}),
+      ...(typeof opts.recheck === "boolean" ? { recheck: opts.recheck } : {}),
+      ...(hasMonthlyBudget && monthlyBudgetUsd !== undefined ? { monthly_budget_usd: monthlyBudgetUsd } : {}),
+      ...(idempotencyKey ? { idempotency_key: String(idempotencyKey) } : {}),
+    };
+
+    return this.request("/api/v1/projects", {
+      method: "POST",
+      body,
+      ...(idempotencyKey ? { headers: { "Idempotency-Key": String(idempotencyKey) } } : {}),
+    });
+  }
+
+  #buildProjectSourcePatch(patch = {}) {
+    if (!patch || typeof patch !== "object") return {};
+    const hasProp = (k) => Object.prototype.hasOwnProperty.call(patch, k);
+    const hasVersion = hasProp("solutionVersionId") || hasProp("solution_version_id") || hasProp("version");
+    const solutionVersionId = hasProp("solutionVersionId")
+      ? patch.solutionVersionId
+      : hasProp("solution_version_id")
+        ? patch.solution_version_id
+        : patch.version;
+    const rawCompanySearch = patch.companySearch ?? patch.company_search;
+    const companySearch =
+      rawCompanySearch && typeof rawCompanySearch === "object"
+        ? normalizeCompanyFilters(rawCompanySearch)
+        : undefined;
+    const hasPropertySearch = hasProp("propertySearch") || hasProp("property_search");
+    const propertySearch = hasProp("propertySearch") ? patch.propertySearch : patch.property_search;
+    const weeklyQuota = patch.weeklyQuota ?? patch.weekly_quota;
+    const mondayOfMonth = patch.mondayOfMonth ?? patch.monday_of_month;
+    const hasMonthlyBudget = hasProp("monthlyBudgetUsd") || hasProp("monthly_budget_usd");
+    const monthlyBudgetUsd = hasProp("monthlyBudgetUsd") ? patch.monthlyBudgetUsd : patch.monthly_budget_usd;
+
+    return {
+      ...(hasVersion && solutionVersionId !== undefined ? { solution_version_id: solutionVersionId } : {}),
+      ...(companySearch && Object.keys(companySearch).length > 0 ? { company_search: companySearch } : {}),
+      ...(hasPropertySearch ? { property_search: propertySearch } : {}),
+      ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
+      ...(weeklyQuota !== undefined ? { weekly_quota: weeklyQuota } : {}),
+      ...(patch.cadence ? { cadence: patch.cadence } : {}),
+      ...(mondayOfMonth !== undefined ? { monday_of_month: mondayOfMonth } : {}),
+      ...(typeof patch.recheck === "boolean" ? { recheck: patch.recheck } : {}),
+      ...(hasMonthlyBudget && monthlyBudgetUsd !== undefined ? { monthly_budget_usd: monthlyBudgetUsd } : {}),
+    };
+  }
+
+  getProjectSource(projectId) {
+    if (!projectId || typeof projectId !== "string" || !projectId.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "projectId is required." });
+    }
+    return this.request(`/api/v1/projects/${encodeURIComponent(projectId.trim())}/source`);
+  }
+
+  updateProjectSource(projectId, patch = {}) {
+    if (!projectId || typeof projectId !== "string" || !projectId.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "projectId is required." });
+    }
+    const body = this.#buildProjectSourcePatch(patch);
+    return this.request(`/api/v1/projects/${encodeURIComponent(projectId.trim())}/source`, {
+      method: "PATCH",
+      body,
+    });
+  }
+
+  projectSource(projectId, patch) {
+    if (!projectId || typeof projectId !== "string" || !projectId.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "projectId is required." });
+    }
+    if (patch === undefined || patch === null) {
+      return this.getProjectSource(projectId);
+    }
+    const body = this.#buildProjectSourcePatch(patch);
+    if (Object.keys(body).length === 0) {
+      return this.getProjectSource(projectId);
+    }
+    return this.request(`/api/v1/projects/${encodeURIComponent(projectId.trim())}/source`, {
+      method: "PATCH",
+      body,
+    });
+  }
+
+  runProject(projectId, input = {}) {
+    if (!projectId || typeof projectId !== "string" || !projectId.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "projectId is required." });
+    }
+    const count = input?.count;
+    const confirmMaxUsd = input?.confirmMaxUsd ?? input?.confirm_max_usd;
+    const idempotencyKey = input?.idempotencyKey ?? input?.idempotency_key;
+    const body = {
+      ...(count !== undefined ? { count: Number(count) } : {}),
+      ...(confirmMaxUsd !== undefined ? { confirm_max_usd: Number(confirmMaxUsd) } : {}),
+      ...(idempotencyKey ? { idempotency_key: String(idempotencyKey) } : {}),
+    };
+    return this.request(`/api/v1/projects/${encodeURIComponent(projectId.trim())}/runs`, {
+      method: "POST",
+      body,
+      ...(idempotencyKey ? { headers: { "Idempotency-Key": String(idempotencyKey) } } : {}),
+    });
+  }
+
+  getProjectRunStatus(projectId, batchId) {
+    if (!projectId || typeof projectId !== "string" || !projectId.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "projectId is required." });
+    }
+    if (!batchId || typeof batchId !== "string" || !batchId.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "batchId is required." });
+    }
+    return this.request(
+      `/api/v1/projects/${encodeURIComponent(projectId.trim())}/runs/${encodeURIComponent(batchId.trim())}`,
+    );
+  }
+
+  projectRunStatus(projectId, batchId) {
+    return this.getProjectRunStatus(projectId, batchId);
   }
 
   watchCompanies(companyIdsOrInput, options = {}) {

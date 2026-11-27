@@ -16,6 +16,7 @@ import {
   getCredentialsPath,
   MCP_SERVER_URL,
   readStoredCredentials,
+  VERSION,
   writeStoredCredentials,
 } from "../src/index.mjs";
 
@@ -69,6 +70,8 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
         search: url.search,
         query: Object.fromEntries(url.searchParams.entries()),
         auth: req.headers.authorization ?? null,
+        userAgent: req.headers["user-agent"] ?? null,
+        idempotencyKey: req.headers["idempotency-key"] ?? null,
         body: parsedBody,
       });
 
@@ -90,7 +93,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
           error: "insufficient_balance",
           code: "insufficient_balance",
           balance_usd: 0,
-          needed_usd: 0.25,
+          needed_usd: 0.09,
           remaining_balance_usd: 0,
           billing_url: "https://app.dealport.com/settings/billing",
           message: "Top up your balance at https://app.dealport.com/settings/billing.",
@@ -111,21 +114,23 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
             auto_accept_warm_yes: false,
             rates_usd: {
               record: 0.01,
-              contact: 0.25,
+              contact: 0.09,
               research: 0.5,
               watch_monthly: 0.05,
-              avery_try: 1.0,
+              playbook_check: 0.05,
+              avery_email: 0.02,
               avery_warm_yes: 25.0,
             },
             action_rates_usd: {
               preview_companies: 0,
               record: 0.01,
-              owner_hit: 0.25,
+              owner_hit: 0.09,
               owner_miss: 0,
               research: 0.5,
               watch_monthly: 0.05,
+              playbook_check: 0.05,
               watch_weekly_diff: 0,
-              avery_try: 1.0,
+              avery_email: 0.02,
               avery_warm_yes: 25.0,
             },
             billing_url: "https://app.dealport.com/settings/billing",
@@ -367,8 +372,8 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
           phone: "+16145550199",
           email: "mkowalski@buckeyeclimate.example",
           sources: [{ url: "https://businesssearch.ohiosos.gov", title: "Ohio Secretary of State" }],
-          cost_usd: 0.25,
-          remaining_balance_usd: 4.49,
+          cost_usd: 0.09,
+          remaining_balance_usd: 4.65,
           record_url: `https://app.dealport.com/companies/${SAMPLE_UUID_1}`,
         });
       }
@@ -450,6 +455,51 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
         });
       }
 
+      if (url.pathname === "/api/v1/playbooks") {
+        if (req.method === "GET") {
+          const playbookId = url.searchParams.get("playbook_id");
+          if (playbookId) {
+            return send(200, {
+              data: {
+                library_playbooks: [
+                  {
+                    template_key: playbookId,
+                    title: "Commercial HVAC Rollup",
+                    kind: "buy_box",
+                  },
+                ],
+                workspace_playbooks: [],
+              },
+            });
+          }
+          return send(200, {
+            data: {
+              library_playbooks: [
+                { template_key: "commercial_hvac", title: "Commercial HVAC Rollup", kind: "buy_box" },
+              ],
+              workspace_playbooks: [
+                {
+                  solution_version_id: SAMPLE_UUID_1,
+                  name: "Midwest Mechanical Rubric",
+                  version_number: 2,
+                  change_note: "Added service mix rule",
+                },
+              ],
+            },
+          });
+        }
+        if (req.method === "POST") {
+          return send(201, {
+            data: {
+              solution_version_id: SAMPLE_UUID_1,
+              name: parsedBody?.name ?? "Saved Playbook",
+              version_number: 3,
+              applied_project_id: parsedBody?.apply_to_project_id ?? null,
+            },
+          });
+        }
+      }
+
       if (url.pathname === "/api/v1/projects" && req.method === "GET") {
         return send(200, {
           data: [
@@ -468,6 +518,17 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
         });
       }
 
+      if (url.pathname === "/api/v1/projects" && req.method === "POST") {
+        return send(201, {
+          data: {
+            project_id: SAMPLE_UUID_2,
+            project_name: parsedBody?.name ?? "Created Project",
+            solution_name: parsedBody?.template_key ?? "Custom Playbook",
+            project_url: `https://app.dealport.com/projects/${SAMPLE_UUID_2}`,
+          },
+        });
+      }
+
       if (url.pathname === `/api/v1/projects/${SAMPLE_UUID_2}/leads` && req.method === "GET") {
         return send(200, {
           data: {
@@ -476,6 +537,65 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
             total: 1,
             offset: 0,
             leads: [{ rank: 1, name: "Buckeye Climate Control LLC", record_id: SAMPLE_UUID_1, status: "qualified", score: 92 }],
+          },
+        });
+      }
+
+      if (url.pathname === `/api/v1/projects/${SAMPLE_UUID_2}/source`) {
+        if (req.method === "GET") {
+          return send(200, {
+            data: {
+              project_id: SAMPLE_UUID_2,
+              enabled: true,
+              cadence: "weekly",
+              weekly_quota: 25,
+              monthly_budget_usd: 50,
+              company_search: { state: "OH", naics: ["238220"] },
+            },
+          });
+        }
+        if (req.method === "PATCH") {
+          return send(200, {
+            data: {
+              project_id: SAMPLE_UUID_2,
+              enabled: parsedBody?.enabled ?? true,
+              cadence: parsedBody?.cadence ?? "weekly",
+              weekly_quota: parsedBody?.weekly_quota ?? 25,
+              monthly_budget_usd:
+                parsedBody && Object.prototype.hasOwnProperty.call(parsedBody, "monthly_budget_usd")
+                  ? parsedBody.monthly_budget_usd
+                  : 50,
+              company_search: parsedBody?.company_search ?? { state: "OH" },
+            },
+          });
+        }
+      }
+
+      if (url.pathname === `/api/v1/projects/${SAMPLE_UUID_2}/runs` && req.method === "POST") {
+        const count = Number(parsedBody?.count ?? 10);
+        const quotedOnly = parsedBody?.confirm_max_usd === undefined;
+        return send(quotedOnly ? 200 : 202, {
+          data: {
+            project_id: SAMPLE_UUID_2,
+            batch_id: quotedOnly ? null : "batch_oh_001",
+            quoted_only: quotedOnly,
+            status: quotedOnly ? "quoted" : "running",
+            count,
+            total_usd: Number((count * 0.05).toFixed(2)),
+            cost_usd: quotedOnly ? 0 : Number((count * 0.05).toFixed(2)),
+          },
+        });
+      }
+
+      if (url.pathname === `/api/v1/projects/${SAMPLE_UUID_2}/runs/batch_oh_001` && req.method === "GET") {
+        return send(200, {
+          data: {
+            project_id: SAMPLE_UUID_2,
+            batch_id: "batch_oh_001",
+            status: "done",
+            total_count: 10,
+            completed_count: 10,
+            qualified_count: 4,
           },
         });
       }
@@ -590,7 +710,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
             data: {
               ok: true,
               action: parsedBody?.action,
-              cost_usd: parsedBody?.action === "accept_intro" ? 25.0 : 1.0,
+              cost_usd: parsedBody?.action === "accept_intro" ? 25.0 : 0.02,
             },
           });
         }
@@ -955,9 +1075,15 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     // Direct SDK calls across every method
     const dp = new Dealport({ apiKey: "dp_live_sdk", baseUrl });
+    assert.equal(VERSION, "0.1.3");
     assert.equal((await dp.health()).ok, true);
-    assert.equal((await dp.balance()).data.available_usd, 4.75);
-    assert.equal((await dp.saveList({ companyIds: [SAMPLE_UUID_1], projectName: "SDK List" })).ok, true);
+    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.3");
+    const balData = (await dp.balance()).data;
+    assert.equal(balData.available_usd, 4.75);
+    assert.equal(balData.action_rates_usd.owner_hit, 0.09);
+    assert.equal(balData.action_rates_usd.avery_email, 0.02);
+    assert.equal(balData.action_rates_usd.avery_warm_yes, 25.0);
+    assert.equal((await dp.saveList({ companyIds: [SAMPLE_UUID_1], projectName: "SDK Project" })).ok, true);
     assert.equal((await dp.deleteAnnotations([SAMPLE_UUID_1])).data.deleted_count, 1);
     assert.equal((await dp.webhooks.update({ webhookId: "wh_1", active: false })).data.webhook.active, false);
     assert.equal((await dp.webhooks.test("wh_1")).data.tested, "wh_1");
@@ -965,7 +1091,174 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal((await dp.blocklist.remove({ domain: "competitor.example" })).data.ok, true);
     assert.equal((await dp.flags.resolve({ flagId: "fl_1", status: "promoted" })).data.status, "promoted");
     assert.equal((await dp.avery.setAutoAccept(false)).data.action, "set_auto_accept");
+    assert.equal((await dp.findOwner(SAMPLE_UUID_1)).cost_usd, 0.09);
     assert.equal((await dp.findOwner(SAMPLE_UUID_2)).cost_usd, 0);
+  });
+
+  it("supports playbooks (list, get, save) and projects (list, leads, create, source, run, run-status) in CLI and SDK", async () => {
+    const env = { DP_API_KEY: "dp_live_abc", DP_API_URL: baseUrl };
+
+    // CLI playbooks list, get, save
+    requests = [];
+    const pbListIo = createIoCapture();
+    assert.equal(await runCli(["playbooks", "list"], { env, io: pbListIo }), 0);
+    assert.equal(requests[0].pathname, "/api/v1/playbooks");
+    assert.match(pbListIo.stdoutText(), /Library Playbooks: 1 · Workspace Playbooks: 1/);
+
+    const pbGetIo = createIoCapture();
+    assert.equal(await runCli(["playbooks", "get", "commercial_hvac", "--json"], { env, io: pbGetIo }), 0);
+    assert.equal(requests[1].query.playbook_id, "commercial_hvac");
+    assert.equal(JSON.parse(pbGetIo.stdoutText()).data.library_playbooks[0].template_key, "commercial_hvac");
+
+    const pbSaveIo = createIoCapture();
+    assert.equal(
+      await runCli(
+        [
+          "playbooks",
+          "save",
+          "--name",
+          "Ohio B2B HVAC",
+          "--template",
+          "commercial_hvac",
+          "--rule-json",
+          '{"label":"Commercial service","required":true}',
+          "--factor-json",
+          '{"label":"20+ techs","weight":25}',
+          "--field-json",
+          '{"key":"tech_count","type":"number"}',
+          "--check-json",
+          '{"field":"tech_count","op":"gte","value":20}',
+          "--note",
+          "Tighten headcount threshold",
+          "--apply-project",
+          SAMPLE_UUID_2,
+        ],
+        { env, io: pbSaveIo },
+      ),
+      0,
+    );
+    assert.equal(requests[2].method, "POST");
+    assert.equal(requests[2].pathname, "/api/v1/playbooks");
+    assert.equal(requests[2].body.name, "Ohio B2B HVAC");
+    assert.equal(requests[2].body.template_key, "commercial_hvac");
+    assert.equal(requests[2].body.rules.length, 1);
+    assert.equal(requests[2].body.ranking_factors.length, 1);
+    assert.equal(requests[2].body.fields.length, 1);
+    assert.equal(requests[2].body.field_checks.length, 1);
+    assert.equal(requests[2].body.change_note, "Tighten headcount threshold");
+    assert.equal(requests[2].body.apply_to_project_id, SAMPLE_UUID_2);
+    assert.match(pbSaveIo.stdoutText(), /Saved Playbook "Ohio B2B HVAC" v3/);
+
+    // CLI projects create, source (GET & PATCH including null budget), run (quote & start), run-status
+    requests = [];
+    const projCreateIo = createIoCapture();
+    assert.equal(
+      await runCli(
+        [
+          "projects",
+          "create",
+          "--name",
+          "Ohio Rollup Q4",
+          "--template",
+          "commercial_hvac",
+          "--state",
+          "oh",
+          "--naics",
+          "238220",
+          "--independent",
+          "--weekly-quota",
+          "30",
+          "--monthly-budget-usd",
+          "75",
+          "--idempotency-key",
+          "idem_proj_1",
+        ],
+        { env, io: projCreateIo },
+      ),
+      0,
+    );
+    assert.equal(requests[0].method, "POST");
+    assert.equal(requests[0].pathname, "/api/v1/projects");
+    assert.equal(requests[0].idempotencyKey, "idem_proj_1");
+    assert.equal(requests[0].body.name, "Ohio Rollup Q4");
+    assert.equal(requests[0].body.company_search.state, "OH");
+    assert.deepEqual(requests[0].body.company_search.naics, ["238220"]);
+    assert.equal(requests[0].body.company_search.independent, true);
+    assert.equal(requests[0].body.weekly_quota, 30);
+    assert.equal(requests[0].body.monthly_budget_usd, 75);
+    assert.match(projCreateIo.stdoutText(), /Project "Ohio Rollup Q4"/);
+
+    // projects source GET (no mutation flags)
+    const srcGetIo = createIoCapture();
+    assert.equal(await runCli(["projects", "source", SAMPLE_UUID_2, "--json"], { env, io: srcGetIo }), 0);
+    assert.equal(requests[1].method, "GET");
+    assert.equal(requests[1].pathname, `/api/v1/projects/${SAMPLE_UUID_2}/source`);
+    assert.equal(JSON.parse(srcGetIo.stdoutText()).data.weekly_quota, 25);
+
+    // projects source PATCH (clear monthly budget with null + update quota)
+    const srcPatchIo = createIoCapture();
+    assert.equal(
+      await runCli(
+        ["projects", "source", SAMPLE_UUID_2, "--weekly-quota", "40", "--monthly-budget-usd", "null", "--enabled", "false"],
+        { env, io: srcPatchIo },
+      ),
+      0,
+    );
+    assert.equal(requests[2].method, "PATCH");
+    assert.equal(requests[2].body.weekly_quota, 40);
+    assert.equal(requests[2].body.monthly_budget_usd, null);
+    assert.equal(requests[2].body.enabled, false);
+    assert.match(srcPatchIo.stdoutText(), /monthly_budget_usd=null/);
+
+    // projects run free quote ($0.00) & confirmed batch start ($0.05/record) + run-status
+    const runQuoteIo = createIoCapture();
+    assert.equal(await runCli(["projects", "run", SAMPLE_UUID_2, "--count", "10"], { env, io: runQuoteIo }), 0);
+    assert.equal(requests[3].method, "POST");
+    assert.equal(requests[3].pathname, `/api/v1/projects/${SAMPLE_UUID_2}/runs`);
+    assert.deepEqual(requests[3].body, { count: 10 });
+    assert.match(runQuoteIo.stdoutText(), /\$0\.50 \(\$0\.00 quote/);
+
+    const runStartIo = createIoCapture();
+    assert.equal(
+      await runCli(["projects", "run", SAMPLE_UUID_2, "--count", "10", "--confirm-max-usd", "0.50", "--json"], {
+        env,
+        io: runStartIo,
+      }),
+      0,
+    );
+    const runStartJson = JSON.parse(runStartIo.stdoutText());
+    assert.equal(runStartJson.data.quoted_only, false);
+    assert.equal(runStartJson.data.batch_id, "batch_oh_001");
+    assert.equal(runStartJson.data.cost_usd, 0.5);
+
+    const runStatusIo = createIoCapture();
+    assert.equal(
+      await runCli(["projects", "run-status", SAMPLE_UUID_2, "batch_oh_001"], { env, io: runStatusIo }),
+      0,
+    );
+    assert.equal(requests[5].method, "GET");
+    assert.equal(requests[5].pathname, `/api/v1/projects/${SAMPLE_UUID_2}/runs/batch_oh_001`);
+    assert.match(runStatusIo.stdoutText(), /status=done · completed=10\/10 · qualified=4/);
+
+    // SDK playbooks.* and projects.* namespaces + top-level methods
+    const dp = new Dealport({ apiKey: "dp_live_sdk", baseUrl });
+    assert.equal((await dp.playbooks.list()).data.workspace_playbooks.length, 1);
+    assert.equal((await dp.playbooks.get("commercial_hvac")).data.library_playbooks[0].template_key, "commercial_hvac");
+    assert.equal((await dp.playbooks.save({ name: "SDK Playbook" })).data.version_number, 3);
+    assert.equal((await dp.projects.list()).data[0].project_id, SAMPLE_UUID_2);
+    assert.equal((await dp.projects.leads(SAMPLE_UUID_2, { show: "all" })).data.showing, "all");
+    assert.equal(
+      (await dp.projects.create({ name: "SDK Created", companySearch: { state: "tx" }, monthlyBudgetUsd: null })).data
+        .project_id,
+      SAMPLE_UUID_2,
+    );
+    assert.equal(requests.at(-1).body.monthly_budget_usd, null);
+    assert.equal(requests.at(-1).body.company_search.state, "TX");
+    assert.equal((await dp.projects.source(SAMPLE_UUID_2)).data.cadence, "weekly");
+    assert.equal((await dp.projects.source(SAMPLE_UUID_2, { weeklyQuota: 50 })).data.weekly_quota, 50);
+    assert.equal((await dp.projects.run(SAMPLE_UUID_2, { count: 4 })).data.quoted_only, true);
+    assert.equal((await dp.projects.run(SAMPLE_UUID_2, { count: 4, confirmMaxUsd: 0.2 })).data.batch_id, "batch_oh_001");
+    assert.equal((await dp.projects.runStatus(SAMPLE_UUID_2, "batch_oh_001")).data.qualified_count, 4);
   });
 
   it("validates version lockstep, multi-host plugin marketplaces, DSH bundle, Agent Skills, and OpenAPI 3.1 manifests", async () => {
@@ -984,7 +1277,8 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.name, "dealport");
-    assert.equal(pkg.version, "0.1.2");
+    assert.equal(pkg.version, "0.1.3");
+    assert.equal(VERSION, pkg.version);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.dependencies, undefined);
     assert.equal(pkg.devDependencies, undefined);
@@ -1023,6 +1317,11 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.match(pyprojectToml, new RegExp(`^version\\s*=\\s*"${pkg.version.replaceAll(".", "\\.")}"`, "m"));
     const pyInit = readFileSync(join(REPO_ROOT, "python", "src", "dealport", "__init__.py"), "utf8");
     assert.ok(pyInit.includes(`__version__ = "${pkg.version}"`));
+    const pyCli = readFileSync(join(REPO_ROOT, "python", "src", "dealport", "cli.py"), "utf8");
+    assert.ok(pyCli.includes(`VERSION = "${pkg.version}"`));
+    const pyClient = readFileSync(join(REPO_ROOT, "python", "src", "dealport", "client.py"), "utf8");
+    assert.ok(pyClient.includes(`SDK_VERSION = "${pkg.version}"`));
+    assert.equal(existsSync(join(REPO_ROOT, ".github", "workflows", "npm-publish.yml")), true);
 
     // Every manifest version stays in lockstep with package.json
     for (const manifestRel of [
@@ -1260,11 +1559,17 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     // OpenAPI 3.1 manifest
     const openapi = JSON.parse(readFileSync(join(REPO_ROOT, "openapi", "openapi.json"), "utf8"));
     assert.equal(openapi.openapi, "3.1.0");
+    assert.equal(openapi.info.version, pkg.version);
     assert.equal(openapi.servers[0].url, "https://app.dealport.com/api/v1");
     assert.ok(openapi.paths["/balance"]);
     assert.ok(openapi.paths["/companies/preview"]);
     assert.ok(openapi.paths["/records/{id}"]);
     assert.ok(openapi.paths["/owners"]);
+    assert.ok(openapi.paths["/playbooks"]);
+    assert.ok(openapi.paths["/projects"]);
+    assert.ok(openapi.paths["/projects/{projectId}/source"]);
+    assert.ok(openapi.paths["/projects/{projectId}/runs"]);
+    assert.ok(openapi.paths["/projects/{projectId}/runs/{batchId}"]);
     assert.ok(openapi.paths["/avery"]);
   });
 
@@ -1328,6 +1633,12 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
       ["\\bdrop", "leads\\b"].join(""),
       ["\\blima", "data\\b"].join(""),
       ["\\bdata", "gma\\b"].join(""),
+      ["with", "dealport/dealport"].join(""),
+      ["/settings/", "api\\b"].join(""),
+      ["/settings/", "connections\\b"].join(""),
+      ["avery_", "try"].join(""),
+      ["\\$0\\.", "25"].join(""),
+      ["0\\.", "25"].join(""),
     ].map((pat) => new RegExp(pat, "i"));
 
     const compatAliasWord = new RegExp(["\\bdoss", "iers?\\b"].join(""), "i");

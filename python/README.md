@@ -2,7 +2,7 @@
 
 Zero-dependency official Python package (`Python >= 3.10`, standard library `urllib.request`, MIT license) for **Dealport**: the SMB knowledge layer for agents and humans across **28M+ US private companies**, the commercial buildings they own, and the human principals behind them, with primary public-filing citations.
 
-Every account starts with a **$5.00 free balance** and pays as you go in plain USD at [app.dealport.com](https://app.dealport.com).
+Every account starts with a **$5.00 free USD balance** and pays as you go in plain USD. Create scoped API keys under **Connect your AI -> API keys** at [app.dealport.com/connect?tab=keys](https://app.dealport.com/connect?tab=keys).
 
 ## Install
 
@@ -88,6 +88,9 @@ dealport balance
 dealport preview --state OH --naics 238220 --min-employees 15 --independent
 dealport search --state OH --naics 238220 --limit 5 --json
 dealport record <company_id> --evidence
+dealport playbooks list
+dealport projects create --name "Ohio HVAC Mandate" --state OH --naics 238220 --independent
+dealport projects run <project_id> --count 20
 dealport owner <company_id>
 ```
 

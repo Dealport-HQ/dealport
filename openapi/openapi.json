@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Dealport API (V4)",
-    "version": "4.0.0",
-    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a Playbook check or monthly Project watch is $0.05; a verified human owner hit is $0.09; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email sent; an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
+    "version": "0.1.3",
+    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a Playbook check or monthly Project watch is $0.05; a verified human owner hit is $0.09; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email Avery sends (up to 150 owners/month self-serve); an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
   },
   "servers": [
     {
@@ -2124,7 +2124,7 @@
         ],
         "operationId": "savePlaybook",
         "summary": "Create or update a workspace Playbook ($0.00)",
-        "description": "Creates or updates a workspace Playbook with qualification rules and ranking factors ($0.00).",
+        "description": "Creates or updates a workspace Playbook with qualification rules, ranking factors, research schema fields, deterministic numeric/USD field checks, version notes, and optional Project upgrade ($0.00).",
         "x-price-usd": 0,
         "x-dealport-scope": "watch",
         "requestBody": {
@@ -2169,6 +2169,33 @@
                       "type": "object",
                       "additionalProperties": true
                     }
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "field_checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "change_note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "apply_to_project_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
                   }
                 }
               }
@@ -2295,6 +2322,20 @@
                     }
                   },
                   "ranking_factors": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "field_checks": {
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -6423,6 +6464,13 @@
       "ProjectSourceInput": {
         "type": "object",
         "properties": {
+          "solution_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "company_search": {
             "$ref": "#/components/schemas/CompanyFilterBody"
           },
