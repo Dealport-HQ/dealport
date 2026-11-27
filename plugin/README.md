@@ -10,8 +10,8 @@ This folder packages the Dealport connector and workflow skill for OpenAI Codex 
 ## Install in Codex CLI
 
 ```bash
-codex plugin marketplace add rkmasiello/dealport
+codex plugin marketplace add Dealport-HQ/dealport
 codex plugin add dealport@dealport
 ```
 
-Source: [github.com/rkmasiello/dealport](https://github.com/rkmasiello/dealport) · Docs: [dealport.com/docs](https://dealport.com/docs)
+Source: [github.com/Dealport-HQ/dealport](https://github.com/Dealport-HQ/dealport) · Docs: [dealport.com/docs](https://dealport.com/docs)

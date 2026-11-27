@@ -9,7 +9,7 @@ Every account starts with a **$5.00 free USD balance** and pays as you go in pla
 ```bash
 pip install ./python
 # or from GitHub:
-pip install "dealport @ git+https://github.com/rkmasiello/dealport.git#subdirectory=python"
+pip install "dealport @ git+https://github.com/Dealport-HQ/dealport.git#subdirectory=python"
 ```
 
 ## Quickstart (`Dealport` Client)

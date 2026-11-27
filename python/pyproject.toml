@@ -39,7 +39,7 @@ dependencies = []
 Homepage = "https://dealport.com"
 Platform = "https://app.dealport.com"
 Documentation = "https://app.dealport.com/llms.txt"
-Repository = "https://github.com/rkmasiello/dealport"
+Repository = "https://github.com/Dealport-HQ/dealport"
 
 [project.scripts]
 dealport = "dealport.cli:main"

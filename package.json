@@ -62,7 +62,7 @@
   "homepage": "https://dealport.com",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rkmasiello/dealport.git"
+    "url": "git+https://github.com/Dealport-HQ/dealport.git"
   },
   "license": "MIT"
 }

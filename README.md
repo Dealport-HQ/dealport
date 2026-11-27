@@ -56,7 +56,7 @@ Set up Dealport: https://app.dealport.com/llms.txt
 ### Claude Code (Plugin Marketplace or Direct MCP)
 Install the official plugin (remote OAuth MCP + workflow skill):
 ```text
-/plugin marketplace add rkmasiello/dealport
+/plugin marketplace add Dealport-HQ/dealport
 /plugin install dealport@dealport
 ```
 Then run `/mcp`, pick `dealport`, and authenticate, or register the MCP server directly:
@@ -72,14 +72,14 @@ npx dealport mcp cursor --write
 
 ### GitHub Copilot CLI
 ```bash
-copilot plugin marketplace add rkmasiello/dealport
+copilot plugin marketplace add Dealport-HQ/dealport
 copilot plugin install dealport@dealport
 ```
 
 ### Codex & ChatGPT
 Install via the Codex plugin marketplace (`.agents/plugins/marketplace.json`):
 ```bash
-codex plugin marketplace add rkmasiello/dealport
+codex plugin marketplace add Dealport-HQ/dealport
 codex plugin add dealport@dealport
 ```
 Or print `~/.codex/config.toml` directly:
@@ -89,7 +89,7 @@ npx dealport mcp codex
 
 ### DeepSeek Harness (`dsh`)
 ```bash
-dsh plugin --profile <name> add github:rkmasiello/dealport
+dsh plugin --profile <name> add github:Dealport-HQ/dealport
 ```
 *(Set `export DP_API_KEY=dp_live_...` before starting `dsh` to enable the `mcp__dealport__*` tools automatically.)*
 
@@ -100,7 +100,7 @@ dsh plugin --profile <name> add github:rkmasiello/dealport
 ### Agent Skills (`skills.sh` & ClawHub)
 Install the 5-step Dealport sourcing & origination workflow skill into Claude Code, Cursor, Codex, or Windsurf:
 ```bash
-npx skills add rkmasiello/dealport -s dealport
+npx skills add Dealport-HQ/dealport -s dealport
 ```
 
 ---
@@ -168,7 +168,7 @@ Runnable end-to-end scripts live in [`examples/`](./examples):
 Zero-dependency official Python package (`Python >= 3.10`, stdlib `urllib.request`, MIT) in [`python/`](./python) for Python apps and agent frameworks (OpenAI Agents SDK, Anthropic SDK, LangGraph/LangChain, CrewAI, Agno, LlamaIndex, AutoGen, DSPy):
 
 ```bash
-pip install "dealport @ git+https://github.com/rkmasiello/dealport.git#subdirectory=python"
+pip install "dealport @ git+https://github.com/Dealport-HQ/dealport.git#subdirectory=python"
 ```
 
 ```python

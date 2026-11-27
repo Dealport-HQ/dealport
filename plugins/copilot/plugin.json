@@ -9,7 +9,7 @@
     "url": "https://dealport.com"
   },
   "homepage": "https://dealport.com",
-  "repository": "https://github.com/rkmasiello/dealport/tree/main/plugins/copilot",
+  "repository": "https://github.com/Dealport-HQ/dealport/tree/main/plugins/copilot",
   "license": "MIT",
   "keywords": [
     "dealport",
