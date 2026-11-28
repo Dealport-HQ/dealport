@@ -230,6 +230,10 @@ def normalize_company_filters(filters: Mapping[str, Any] | None = None, **kwargs
     if care_types:
         out["care_types"] = care_types
 
+    signals = _clean_csv_list(merged.get("signals") or merged.get("signal"))
+    if signals:
+        out["signals"] = signals
+
     order = merged.get("order")
     if isinstance(order, str) and order.strip():
         out["order"] = order.strip()
@@ -241,6 +245,8 @@ def normalize_company_filters(filters: Mapping[str, Any] | None = None, **kwargs
         ("max_employees", ("max_employees", "maxEmployees")),
         ("owner_businesses", ("owner_businesses", "ownerBusinesses")),
         ("min_reviews", ("min_reviews", "minReviews")),
+        ("founded_before", ("founded_before", "foundedBefore")),
+        ("signal_days", ("signal_days", "signalDays")),
         ("limit", ("limit",)),
         ("offset", ("offset",)),
     ]
@@ -255,6 +261,7 @@ def normalize_company_filters(filters: Mapping[str, Any] | None = None, **kwargs
 
     bool_keys = [
         ("independent", ("independent",)),
+        ("exclude_franchises", ("exclude_franchises", "excludeFranchises")),
         ("size_unknown", ("size_unknown", "sizeUnknown")),
         ("filed_revenue_only", ("filed_revenue_only", "filedRevenue")),
         ("medicare", ("medicare",)),
@@ -311,6 +318,8 @@ MARKET_RECORD_TYPES: tuple[str, ...] = (
     "tax_document",
     "permit",
     "company_document",
+    "hiring_signal",
+    "news_signal",
 )
 
 
@@ -664,12 +673,19 @@ class Dealport:
 
         return self.request(f"/api/v1/buildings?{urllib.parse.urlencode(query)}")
 
-    def get_record(self, id: str | None = None, *, record_id: str | None = None) -> dict[str, Any]:  # noqa: A002
+    def get_record(
+        self,
+        id: str | None = None,  # noqa: A002
+        *,
+        record_id: str | None = None,
+        include_site: bool = False,
+    ) -> dict[str, Any]:
         target = id if isinstance(id, str) and id.strip() else record_id
         if not isinstance(target, str) or not target.strip():
             raise DealportError(status=400, code="bad_request", message="id is required.")
         encoded = urllib.parse.quote(target.strip(), safe="")
-        return self.request(f"/api/v1/records/{encoded}")
+        suffix = "?include_site=1" if include_site else ""
+        return self.request(f"/api/v1/records/{encoded}{suffix}")
 
     def get_record_evidence(self, record_id: str) -> dict[str, Any]:
         if not isinstance(record_id, str) or not record_id.strip():

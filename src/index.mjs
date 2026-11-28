@@ -161,6 +161,9 @@ export function normalizeCompanyFilters(filters = {}) {
   const careTypes = cleanCsvList(filters.careTypes ?? filters.care_types ?? filters.care_type);
   if (careTypes?.length) out.care_types = careTypes;
 
+  const signals = cleanCsvList(filters.signals ?? filters.signal);
+  if (signals?.length) out.signals = signals;
+
   if (typeof filters.order === "string" && filters.order.trim()) out.order = filters.order.trim();
 
   const numericPairs = [
@@ -170,6 +173,8 @@ export function normalizeCompanyFilters(filters = {}) {
     ["max_employees", filters.maxEmployees ?? filters.max_employees],
     ["owner_businesses", filters.ownerBusinesses ?? filters.owner_businesses],
     ["min_reviews", filters.minReviews ?? filters.min_reviews],
+    ["founded_before", filters.foundedBefore ?? filters.founded_before],
+    ["signal_days", filters.signalDays ?? filters.signal_days],
     ["limit", filters.limit],
     ["offset", filters.offset],
   ];
@@ -185,6 +190,7 @@ export function normalizeCompanyFilters(filters = {}) {
 
   const boolPairs = [
     ["independent", filters.independent],
+    ["exclude_franchises", filters.excludeFranchises ?? filters.exclude_franchises],
     ["size_unknown", filters.sizeUnknown ?? filters.size_unknown],
     ["filed_revenue_only", filters.filedRevenue ?? filters.filed_revenue_only],
     ["medicare", filters.medicare],
@@ -239,6 +245,8 @@ export const MARKET_RECORD_TYPES = Object.freeze([
   "tax_document",
   "permit",
   "company_document",
+  "hiring_signal",
+  "news_signal",
 ]);
 
 export function normalizeMarketRecordFilters(filters = {}) {
@@ -684,11 +692,13 @@ export class Dealport {
     });
   }
 
-  getRecord(id) {
+  getRecord(id, options = {}) {
     if (!id || typeof id !== "string" || !id.trim()) {
       throw new DealportError({ status: 400, code: "bad_request", message: "Record id is required." });
     }
-    return this.request(`/api/v1/records/${encodeURIComponent(id.trim())}`);
+    const includeSite = Boolean(options?.includeSite || options?.include_site);
+    const suffix = includeSite ? "?include_site=1" : "";
+    return this.request(`/api/v1/records/${encodeURIComponent(id.trim())}${suffix}`);
   }
 
   getRecordEvidence(id) {

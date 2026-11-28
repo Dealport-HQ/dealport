@@ -27,6 +27,23 @@ const COMPANY_FILTER_PROPERTIES = {
     type: "boolean",
     description: "Only privately held independent companies",
   },
+  exclude_franchises: {
+    type: "boolean",
+    description: "Exclude franchise brand operators so only non-franchised businesses match",
+  },
+  founded_before: {
+    type: "integer",
+    description: "Only companies with a filed formation or officer-registry year on or before this year (e.g. 2006)",
+  },
+  signals: {
+    type: "array",
+    items: { type: "string" },
+    description: "Filter to companies with live LMM catalyst signals (hiring_signal, news_signal, exec_hire, sba_loan, ucc_lien, gov_contract, tax_warrant, succession_20yr)",
+  },
+  signal_days: {
+    type: "integer",
+    description: "Restrict signals to filings or observations within the last N days (e.g. 90)",
+  },
   licensed: {
     type: "boolean",
     description: "Only companies holding an active state license",
@@ -40,8 +57,18 @@ const COMPANY_FILTER_PROPERTIES = {
 const MARKET_RECORD_FILTER_PROPERTIES = {
   record_type: {
     type: "string",
-    enum: ["company_record", "filing", "manifest", "contract", "tax_document", "permit", "company_document"],
-    description: "Record family: company_record, filing, manifest, contract, tax_document, permit, or company_document",
+    enum: [
+      "company_record",
+      "filing",
+      "manifest",
+      "contract",
+      "tax_document",
+      "permit",
+      "company_document",
+      "hiring_signal",
+      "news_signal",
+    ],
+    description: "Record family: company_record, filing, manifest, contract, tax_document, permit, company_document, hiring_signal, or news_signal",
   },
   subtype: {
     type: "string",
@@ -202,6 +229,10 @@ export const TOOL_SPECS = deepFreeze([
       required: ["id"],
       properties: {
         id: { type: "string", description: "Dealport company UUID, 10-digit NYC BBL, or rec_* market record id" },
+        include_site: {
+          type: "boolean",
+          description: "Attach $0.00 point-scoped physical facility, utility, floodplain, and environmental screening metrics",
+        },
       },
       additionalProperties: false,
     },
@@ -1224,7 +1255,9 @@ export async function dispatchToolCall(client, name, args = {}) {
     case "search_buildings":
       return client.searchBuildings(parsedArgs);
     case "get_record":
-      return client.getRecord(parsedArgs.id ?? parsedArgs.record_id ?? parsedArgs.recordId);
+      return client.getRecord(parsedArgs.id ?? parsedArgs.record_id ?? parsedArgs.recordId, {
+        includeSite: Boolean(parsedArgs.include_site ?? parsedArgs.includeSite),
+      });
     case "get_record_evidence":
       return client.getRecordEvidence(parsedArgs.id ?? parsedArgs.record_id ?? parsedArgs.recordId);
     case "fetch_company_pages":

@@ -121,15 +121,19 @@ def _extract_company_filters(flags: Mapping[str, Any]) -> dict[str, Any]:
         "sells": flags.get("sells") if isinstance(flags.get("sells"), str) else None,
         "store_words": flags.get("store-words") if isinstance(flags.get("store-words"), str) else None,
         "care_types": flags.get("care-types") if isinstance(flags.get("care-types"), str) else None,
+        "signals": flags.get("signals") if isinstance(flags.get("signals"), str) else None,
         "min_revenue": flags.get("min-revenue") if isinstance(flags.get("min-revenue"), str) else None,
         "max_revenue": flags.get("max-revenue") if isinstance(flags.get("max-revenue"), str) else None,
         "min_employees": flags.get("min-employees") if isinstance(flags.get("min-employees"), str) else None,
         "max_employees": flags.get("max-employees") if isinstance(flags.get("max-employees"), str) else None,
         "owner_businesses": flags.get("owner-businesses") if isinstance(flags.get("owner-businesses"), str) else None,
+        "founded_before": flags.get("founded-before") if isinstance(flags.get("founded-before"), str) else None,
+        "signal_days": flags.get("signal-days") if isinstance(flags.get("signal-days"), str) else None,
         "limit": flags.get("limit") if isinstance(flags.get("limit"), str) else None,
         "offset": flags.get("offset") if isinstance(flags.get("offset"), str) else None,
         "cursor": flags.get("cursor") if isinstance(flags.get("cursor"), str) else None,
         "independent": bool(flags.get("independent")),
+        "exclude_franchises": bool(flags.get("exclude-franchises")),
         "size_unknown": bool(flags.get("size-unknown")),
         "filed_revenue_only": bool(flags.get("filed-revenue")),
         "medicare": bool(flags.get("medicare")),
@@ -706,7 +710,7 @@ def run_cli(
 
         if cmd == "record":
             target = positional[1] if len(positional) > 1 else ""
-            rec = dp.get_record(target)
+            rec = dp.get_record(target, include_site=bool(flags.get("site") or flags.get("include-site")))
             if flags.get("evidence"):
                 ev = dp.get_record_evidence(target)
                 rec = {**rec, "evidence": ev.get("data") or ev}

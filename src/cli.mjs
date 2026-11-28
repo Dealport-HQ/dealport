@@ -156,6 +156,10 @@ Company Filters (for preview & search):
   --min-employees <n>   Minimum headcount
   --max-employees <n>   Maximum headcount
   --independent         Privately held independent businesses only
+  --exclude-franchises  Exclude franchise brand operators
+  --founded-before <yr> Filed formation or officer-registry year <= yr (e.g. 2006)
+  --signals <list>      LMM catalyst signals (hiring_signal, news_signal, exec_hire, sba_loan, gov_contract, ...)
+  --signal-days <days>  Restrict signals to last N days (e.g. 90)
   --size-unknown        Keep businesses with unfiled size alongside sized matches
   --filed-revenue       Only primary-filing reported revenue
   --owner-businesses <n> Principal connected to at least N businesses (2..25)
@@ -236,6 +240,7 @@ function extractCompanyFiltersFromFlags(flags) {
     sells: typeof flags.sells === "string" ? flags.sells : undefined,
     store_words: typeof flags["store-words"] === "string" ? flags["store-words"] : undefined,
     care_types: typeof flags["care-types"] === "string" ? flags["care-types"] : undefined,
+    signals: typeof flags.signals === "string" ? flags.signals : undefined,
     order: typeof flags.order === "string" ? flags.order : undefined,
     min_revenue: typeof flags["min-revenue"] === "string" ? flags["min-revenue"] : undefined,
     max_revenue: typeof flags["max-revenue"] === "string" ? flags["max-revenue"] : undefined,
@@ -243,10 +248,13 @@ function extractCompanyFiltersFromFlags(flags) {
     max_employees: typeof flags["max-employees"] === "string" ? flags["max-employees"] : undefined,
     owner_businesses: typeof flags["owner-businesses"] === "string" ? flags["owner-businesses"] : undefined,
     min_reviews: typeof flags["min-reviews"] === "string" ? flags["min-reviews"] : undefined,
+    founded_before: typeof flags["founded-before"] === "string" ? flags["founded-before"] : undefined,
+    signal_days: typeof flags["signal-days"] === "string" ? flags["signal-days"] : undefined,
     limit: typeof flags.limit === "string" ? flags.limit : undefined,
     offset: typeof flags.offset === "string" ? flags.offset : undefined,
     cursor: typeof flags.cursor === "string" ? flags.cursor : undefined,
     independent: Boolean(flags.independent),
+    exclude_franchises: Boolean(flags["exclude-franchises"]),
     size_unknown: Boolean(flags["size-unknown"]),
     filed_revenue_only: Boolean(flags["filed-revenue"]),
     medicare: Boolean(flags.medicare),
@@ -964,7 +972,9 @@ export async function runCli(argv, options = {}) {
         io.stderr("Usage: dealport record <company_id_or_bbl> [--evidence]");
         return 1;
       }
-      const recRes = await client.getRecord(id);
+      const recRes = await client.getRecord(id, {
+        includeSite: Boolean(flags.site || flags["include-site"]),
+      });
       let evidenceData = null;
       if (flags.evidence) {
         const evRes = await client.getRecordEvidence(id);

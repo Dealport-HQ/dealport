@@ -24,7 +24,9 @@ export type MarketRecordType =
   | "contract"
   | "tax_document"
   | "permit"
-  | "company_document";
+  | "company_document"
+  | "hiring_signal"
+  | "news_signal";
 export type PipelineStage =
   | "contacted"
   | "no_answer"
@@ -281,6 +283,13 @@ export interface CompanySearchFilters {
   maxEmployees?: number | string;
   max_employees?: number | string;
   independent?: boolean;
+  excludeFranchises?: boolean;
+  exclude_franchises?: boolean;
+  foundedBefore?: number;
+  founded_before?: number;
+  signals?: string | string[];
+  signalDays?: number;
+  signal_days?: number;
   sizeUnknown?: boolean;
   size_unknown?: boolean;
   filedRevenue?: boolean;
