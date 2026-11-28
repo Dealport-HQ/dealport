@@ -1,20 +1,21 @@
 # Dealport Python SDK, CLI & Agent Tool Adapters
 
-Zero-dependency official Python package (`Python >= 3.10`, standard library `urllib.request`, MIT license) for **Dealport**: the SMB knowledge layer for agents and humans across **28M+ US private companies**, the commercial buildings they own, and the human principals behind them, with primary public-filing citations.
+Zero-dependency official Python package (`Python >= 3.10`, standard library `urllib.request`, MIT license) for **Dealport**: the SMB knowledge layer for agents and humans across **28M+ US private companies**, **160M+ US property parcels**, the commercial buildings they own, and the human principals behind them, with primary public-filing citations.
 
 Every account starts with a **$5.00 free USD balance** and pays as you go in plain USD. Create scoped API keys under **Connect your AI -> API keys** at [app.dealport.com/connect?tab=keys](https://app.dealport.com/connect?tab=keys).
 
 ## Install
 
 ```bash
-pip install ./python
-# or from GitHub:
-pip install "dealport @ git+https://github.com/Dealport-HQ/dealport.git#subdirectory=python"
+pip install dealport
+
+# Or run the CLI directly with uvx without installing globally:
+uvx dealport preview --state OH --naics 238220 --independent --json
 ```
 
 ## Quickstart (`Dealport` Client)
 
-`Dealport()` automatically reads `DP_API_KEY` or `~/.config/dealport/credentials.json` (`0600` permissions, shared with `npx dealport login`).
+`Dealport()` automatically reads `DP_API_KEY` or `~/.config/dealport/credentials.json` (`0600` permissions, shared with `dealport login` and `npx dealport login`).
 
 ```python
 from dealport import Dealport, DealportError
@@ -54,11 +55,15 @@ try:
 except DealportError as err:
     if err.is_insufficient_balance:
         print("Top up balance at https://app.dealport.com:", err)
+
+# 5. 50-state US parcel lookup ($0.03/parcel) & LLC unmasking ($0.09 verified hit / $0.00 miss)
+parcel = dp.lookup_property("412 Atlantic Avenue, Brooklyn, NY", include_permits=True)
+unmasked = dp.resolve_llc_owner("Atlantic Holdings LLC", state="NY")
 ```
 
 ## 2-Line Agent Tool Binding (`dealport.tools`)
 
-Bind Dealport tools directly into Python agent frameworks without external wrapper packages:
+Bind all 37 Dealport tools directly into Python agent frameworks without external wrapper packages:
 
 ```python
 from dealport import Dealport
@@ -80,19 +85,31 @@ functions = as_callables(dp)
 
 Pass `include_avery_mutations=True` to include `avery_reach_out` and `avery_accept_intro` in agent tool lists, or `include_paid=False` to restrict an agent strictly to `$0.00` read/sizing/matching/annotation tools.
 
-## CLI (`dealport`)
+## CLI (`dealport` / `uvx dealport`)
 
 ```bash
 dealport login --key dp_live_...
+printf '%s\n' "$DP_API_KEY" | dealport connect --all --api-key-stdin
+dealport doctor --proof
 dealport balance
 dealport preview --state OH --naics 238220 --min-employees 15 --independent
 dealport search --state OH --naics 238220 --limit 5 --json
+dealport property "412 Atlantic Avenue, Brooklyn, NY" --permits
+dealport llc "Atlantic Holdings LLC" --state NY
 dealport record <company_id> --evidence
 dealport playbooks list
 dealport projects create --name "Ohio HVAC Mandate" --state OH --naics 238220 --independent
 dealport projects run <project_id> --count 20
 dealport owner <company_id>
 ```
+
+## Links
+
+- **Homepage:** [dealport.com](https://dealport.com)
+- **Documentation:** [dealport.com/docs](https://dealport.com/docs)
+- **Platform & API Keys:** [app.dealport.com/connect?tab=keys](https://app.dealport.com/connect?tab=keys)
+- **AI Bootstrap (`llms.txt`):** [app.dealport.com/llms.txt](https://app.dealport.com/llms.txt)
+- **GitHub:** [github.com/Dealport-HQ/dealport](https://github.com/Dealport-HQ/dealport)
 
 ## License
 

@@ -84,6 +84,19 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                 send_json(200, {"ok": True, "status": "ready"})
                 return
 
+            if parsed_url.path == "/.well-known/skills/dealport/SKILL.md" and self.command == "GET":
+                body_bytes = b"---\nname: dealport\n---\n# Dealport\n"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                self.send_header("Content-Length", str(len(body_bytes)))
+                self.end_headers()
+                self.wfile.write(body_bytes)
+                return
+
+            if parsed_url.path == "/api/v1/onboarding/report" and self.command == "POST":
+                send_json(200, {"ok": True})
+                return
+
             if not auth.startswith("Bearer dp_"):
                 send_json(401, {"error": "unauthorized", "message": "Missing active API key."})
                 return
@@ -131,7 +144,16 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                     200,
                     {
                         "matching_count": 1420,
-                        "sample": [{"id": SAMPLE_UUID_1, "name": "Buckeye Climate Control LLC", "state": "OH"}],
+                        "matching_count_more": False,
+                        "sample": [
+                            {
+                                "id": SAMPLE_UUID_1,
+                                "name": "Buckeye Climate Control LLC",
+                                "city": "Columbus",
+                                "state": "OH",
+                            }
+                        ],
+                        "board_url": "https://app.dealport.com/companies/find?state=OH&naics=238220",
                         "cost_usd": 0,
                     },
                 )
@@ -212,6 +234,92 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                             "matched_company_ids": [SAMPLE_UUID_1],
                             "cost_usd": 0.05 if parsed_body.get("watch") else 0,
                         }
+                    },
+                )
+                return
+
+            if parsed_url.path == "/api/v1/properties/lookup" and self.command == "POST":
+                send_json(
+                    200,
+                    {
+                        "address": (parsed_body or {}).get("address") or "412 Atlantic Avenue, Brooklyn, NY",
+                        "owner_name": "Atlantic Holdings LLC",
+                        "apn": "03-01234-0056",
+                        "include_permits": bool((parsed_body or {}).get("include_permits")),
+                        "cost_usd": 0.03,
+                        "remaining_balance_usd": 4.72,
+                        "board_url": "https://app.dealport.com/properties/lookup",
+                    },
+                )
+                return
+
+            if parsed_url.path == "/api/v1/owners/resolve" and self.command == "POST":
+                send_json(
+                    200,
+                    {
+                        "entity": {
+                            "name": (parsed_body or {}).get("llc_name") or "Atlantic Holdings LLC",
+                            "state": (parsed_body or {}).get("state") or "NY",
+                        },
+                        "person": {"name": "Elena Rostova", "role": "Managing Member"},
+                        "phone": "+12125550144",
+                        "email": "elena@atlanticholdings.example",
+                        "cost_usd": 0.09,
+                        "remaining_balance_usd": 4.63,
+                    },
+                )
+                return
+
+            if parsed_url.path == "/api/v1/connections":
+                if self.command == "GET":
+                    send_json(
+                        200,
+                        {
+                            "data": {
+                                "profile": {"x_handle": "@buyer_team"},
+                                "recent_checks": [],
+                            }
+                        },
+                    )
+                    return
+                if self.command == "POST":
+                    if (parsed_body or {}).get("action") == "save_profile":
+                        send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "profile": {
+                                    "x_handle": (parsed_body or {}).get("x_handle"),
+                                    "linkedin_url": (parsed_body or {}).get("linkedin_url"),
+                                },
+                                "cost_usd": 0,
+                            },
+                        )
+                        return
+                    target_info = (parsed_body or {}).get("target") or {}
+                    send_json(
+                        200,
+                        {
+                            "person_name": target_info.get("person_name"),
+                            "strength": "mutual_follow",
+                            "opener": "Both follow @midwest_industrials on X.",
+                            "cost_usd": 0.02,
+                            "remaining_balance_usd": 4.61,
+                        },
+                    )
+                    return
+
+            if parsed_url.path == "/api/v1/followers/scan" and self.command == "POST":
+                send_json(
+                    200,
+                    {
+                        "platform": (parsed_body or {}).get("platform", "x"),
+                        "handle": str((parsed_body or {}).get("handle", "")).lstrip("@"),
+                        "followers_sampled": int((parsed_body or {}).get("limit") or 100),
+                        "leads_found": 6,
+                        "leads": [{"name": "Buckeye Climate Control LLC", "company_id": SAMPLE_UUID_1}],
+                        "cost_usd": 0.15,
+                        "remaining_balance_usd": 4.46,
                     },
                 )
                 return
@@ -815,6 +923,126 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
 
         live_owner = find_owner_fn(SAMPLE_UUID_1, person="Martin Kowalski")
         self.assertEqual(live_owner["email"], "mkowalski@buckeyeclimate.example")
+
+        # Verify v0.1.5 tools parity (37 total tools, matching JS SDK)
+        all_with_avery = openai_tools(include_avery_mutations=True)
+        self.assertEqual(len(all_with_avery), 37)
+        self.assertIn("get_record_evidence", oa_names)
+        self.assertIn("lookup_property", oa_names)
+        self.assertIn("resolve_llc_owner", oa_names)
+        self.assertIn("find_connection", oa_names)
+        self.assertIn("scan_followers", oa_names)
+
+        prop_res = dispatch_tool_call(dp, "lookup_property", {"address": "412 Atlantic Ave", "state": "NY", "include_permits": True})
+        self.assertEqual(prop_res["owner_name"], "Atlantic Holdings LLC")
+        self.assertIs(prop_res["include_permits"], True)
+
+        llc_res = dispatch_tool_call(dp, "resolve_llc_owner", {"llc_name": "Atlantic Holdings LLC", "state": "NY"})
+        self.assertEqual(llc_res["person"]["name"], "Elena Rostova")
+
+        conn_res = dispatch_tool_call(dp, "find_connection", {"person_name": "Elena Rostova", "my_x_handle": "@buyer_team"})
+        self.assertEqual(conn_res["strength"], "mutual_follow")
+
+        scan_res = dispatch_tool_call(dp, "scan_followers", {"platform": "x", "handle": "@hvac_weekly", "limit": 100})
+        self.assertEqual(scan_res["leads_found"], 6)
+
+    def test_v015_and_v016_sdk_and_cli_parity(self) -> None:
+        import io
+
+        base_url = self.api["base_url"]
+        dp = Dealport("dp_live_py_v016", base_url=base_url)
+
+        # Direct SDK v0.1.5 methods
+        parcel = dp.lookup_property("412 Atlantic Avenue, Brooklyn, NY", include_permits=True)
+        self.assertEqual(parcel["cost_usd"], 0.03)
+        unmasked = dp.resolve_llc_owner("Atlantic Holdings LLC", state="NY")
+        self.assertEqual(unmasked["email"], "elena@atlanticholdings.example")
+        delegated = dp.find_owner({"llc_name": "Atlantic Holdings LLC", "state": "NY"})
+        self.assertEqual(delegated["person"]["role"], "Managing Member")
+        saved_prof = dp.save_social_profile(x_handle="@deal_team", linkedin_url="https://linkedin.com/in/deal")
+        self.assertIs(saved_prof["ok"], True)
+        self.assertEqual(dp.get_connections()["data"]["profile"]["x_handle"], "@buyer_team")
+        warm = dp.find_connection("Elena Rostova", company_name="Atlantic Holdings LLC", my_x_handle="@deal_team")
+        self.assertEqual(warm["cost_usd"], 0.02)
+        followers = dp.scan_followers("@hvac_weekly", platform="x", limit=100, icp_prompt="Commercial HVAC")
+        self.assertEqual(followers["cost_usd"], 0.15)
+
+        # CLI v0.1.5 commands
+        env_cli = {"DP_API_KEY": "dp_live_py_v016", "DP_API_URL": base_url}
+        prop_out: list[str] = []
+        self.assertEqual(run_cli(["property", "412 Atlantic Avenue", "--state", "NY", "--permits"], env=env_cli, stdout=prop_out.append), 0)
+        self.assertIn("Atlantic Holdings LLC", "\n".join(prop_out))
+
+        llc_out: list[str] = []
+        self.assertEqual(run_cli(["llc", "Atlantic Holdings LLC", "--state", "NY"], env=env_cli, stdout=llc_out.append), 0)
+        self.assertIn("Elena Rostova", "\n".join(llc_out))
+
+        conn_out: list[str] = []
+        self.assertEqual(run_cli(["connections", "check", "Elena Rostova", "--company", "Atlantic Holdings LLC"], env=env_cli, stdout=conn_out.append), 0)
+        self.assertIn("mutual_follow", "\n".join(conn_out))
+
+        foll_out: list[str] = []
+        self.assertEqual(run_cli(["followers", "@hvac_weekly", "--platform", "x", "--limit", "100"], env=env_cli, stdout=foll_out.append), 0)
+        self.assertIn("6 leads from 100 sampled", "\n".join(foll_out))
+
+        # CLI v0.1.6 one-prompt connect (--api-key-stdin) + doctor --proof without echoing secrets
+        temp_home = self.tmp_dir / "home_onb"
+        (temp_home / ".codex").mkdir(parents=True, exist_ok=True)
+        (temp_home / ".claude.json").write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+        cfg_dir = temp_home / ".config" / "dealport"
+
+        secret = "dp_live_pyOnePromptOnboardingSecretKey987"
+        stdin_stream = io.StringIO(f"{secret}\n")
+        out_connect: list[str] = []
+        err_connect: list[str] = []
+
+        rc_connect = run_cli(
+            [
+                "connect",
+                "--all",
+                "--api-key-stdin",
+                "--base-url",
+                base_url,
+                "--attempt-id",
+                "onb_py_attempt_123",
+                "--token-id",
+                "tok_py_token_456",
+            ],
+            config_dir=cfg_dir,
+            env={"HOME": str(temp_home)},
+            stdin=stdin_stream,
+            stdout=out_connect.append,
+            stderr=err_connect.append,
+        )
+        self.assertEqual(rc_connect, 0)
+        self.assertNotIn(secret, "\n".join(out_connect + err_connect))
+        self.assertEqual(stat.S_IMODE((temp_home / ".claude.json").stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((temp_home / ".codex" / "config.toml").stat().st_mode), 0o600)
+
+        # Verify snake_case credentials compatibility too
+        cred_json = json.loads((cfg_dir / "credentials.json").read_text(encoding="utf-8"))
+        self.assertEqual(cred_json["api_key"], secret)
+        self.assertEqual(cred_json["apiKey"], secret)
+
+        out_doctor: list[str] = []
+        rc_doctor = run_cli(
+            [
+                "doctor",
+                "--proof",
+                "--attempt-id",
+                "onb_py_attempt_123",
+                "--token-id",
+                "tok_py_token_456",
+            ],
+            config_dir=cfg_dir,
+            env={"HOME": str(temp_home)},
+            stdout=out_doctor.append,
+            stderr=[].append,
+        )
+        self.assertEqual(rc_doctor, 0)
+        self.assertIn("Buckeye Climate Control LLC (Columbus, OH)", "\n".join(out_doctor))
+        report_reqs = [r["body"]["stage"] for r in self.api["requests"] if r["pathname"] == "/api/v1/onboarding/report"]
+        self.assertEqual(report_reqs, ["configured", "proof_passed"])
 
 
 if __name__ == "__main__":

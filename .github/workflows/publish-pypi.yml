@@ -1,0 +1,100 @@
+name: Publish PyPI Package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build sdist and wheel and run twine check without publishing to PyPI"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify Python package version lockstep
+        working-directory: .
+        run: |
+          set -euo pipefail
+          py_ver="$(python -c "import tomllib; print(tomllib.load(open('python/pyproject.toml', 'rb'))['project']['version'])")"
+          pkg_ver="$(python -c "import json; print(json.load(open('package.json'))['version'])")"
+          if [ "$py_ver" != "$pkg_ver" ]; then
+            echo "::error::python/pyproject.toml ($py_ver) does not match package.json ($pkg_ver)."
+            exit 1
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            tag_ver="${GITHUB_REF_NAME#v}"
+            if [ "$tag_ver" != "$py_ver" ]; then
+              echo "::error::Release tag ($GITHUB_REF_NAME) does not match python/pyproject.toml ($py_ver)."
+              exit 1
+            fi
+          fi
+
+      - name: Run zero-dependency Python test suite
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+
+      - name: Build sdist and wheel and validate metadata
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade build twine
+          rm -rf dist build *.egg-info src/*.egg-info
+          python -m build
+          twine check --strict dist/*
+
+      - name: Smoke-test built wheel in isolated venv
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/dealport-wheel-smoke
+          /tmp/dealport-wheel-smoke/bin/pip install dist/*.whl
+          /tmp/dealport-wheel-smoke/bin/dealport --version
+          /tmp/dealport-wheel-smoke/bin/python -c "import dealport, dealport.tools; assert len(dealport.tools.openai_tools(include_avery_mutations=True)) == 37"
+
+      - name: Upload built distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: python/dist/*
+
+  publish:
+    needs: build
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run == true) }}
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/dealport
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: python/dist
+
+      - name: Publish distribution to PyPI (OIDC Trusted Publishing or API token)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: python/dist
+          password: ${{ secrets.PYPI_API_TOKEN }}

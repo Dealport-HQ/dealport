@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -17,6 +19,7 @@ from .client import (
     clear_stored_credentials,
     get_credentials_path,
     normalize_company_filters,
+    read_stored_credentials,
     write_stored_credentials,
 )
 
@@ -27,8 +30,10 @@ HELP_TEXT = f"""Dealport Python CLI v{VERSION} - The SMB knowledge layer for age
 Usage:
   dealport <command> [options]
 
-Authentication & Account:
+Authentication & Setup:
   login --key dp_live_...                  Verify API key and save 0600 credentials.json
+  connect [--all] [--api-key-stdin]        Configure hosted MCP & Dealport skill for Claude Code, Codex & Cursor ($0.00)
+  doctor [--proof]                         Verify saved API key & run one free company-preview proof call ($0.00)
   logout                                   Remove saved credentials
   balance                                  Read available USD balance, spend caps & rates ($0.00)
   mcp [json | claude | cursor | codex]     Print Remote Streamable HTTP MCP configuration
@@ -38,20 +43,25 @@ Discovery, Records & Matching:
   search [filters] [--limit N]             Search 28M+ US private companies ($0.01/record)
   buildings --borough <MN|BK|QN|BX|SI>     Search NYC commercial & multifamily properties ($0.01/record)
   building-owners <bbl1,bbl2>              Quote ($0.00) or resolve ($0.05/owner) NYC building principals
+  property <address> [--permits]           50-state US parcel & deed owner lookup ($0.03/parcel, 30d free repeat)
   record <id_or_bbl> [--evidence]          Open a cited company or building Record ($0.01)
   pages <id_or_domain...> [--paths /,...]  Read clean company website Markdown ($0.00 cached / $0.01 live)
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
 Owners, Research, Playbooks, Projects & Avery:
   owner <company_id> [--person "Name"]     Resolve verified human owner + phone/email ($0.09 hit / $0.00 miss)
+  llc <name> [--state XX] [--address "..."] Unmask US LLC or property address to human owner ($0.09 hit / $0.00 miss)
   contact <company_id> [--person] [--role] Resolve direct contact phone/email ($0.09 hit / $0.00 miss)
+  connections [check | profile]            Check warm social/career paths ($0.02 hit / $0.00 none) or save handles ($0.00)
+  followers <handle> [--platform x]        Scan social followers for leads ($0.15 per 100 sampled)
   research <company_id> [--poll]           Run deep cited company research ($0.50; $0.00 poll/30d repeat)
   annotate --company <uuid> [--score N]    Save 0-100 score, verdict & rationale into a Project ($0.00)
+  annotations [--verdict priority]         Query saved scores & rationales ($0.00)
   playbooks [list | get <id> | save]       Inspect or author workspace Playbooks ($0.00)
   projects [list | leads | create | source | run | run-status] Manage & run Projects ($0.00 / $0.05 check)
   watch <id1,id2,...> [--project "Name"]   Monitor companies weekly in a Project ($0.05/company/month)
   diff [--days 7] [--project-id <uuid>]    Read weekly cited changes on watched companies ($0.00)
-  webhooks [list | create | delete]        Manage signed Project change webhooks ($0.00)
+  webhooks [list | create | test | delete] Manage signed Project change webhooks ($0.00)
   blocklist [list | add <d1,d2> | remove]  Manage NDA, portfolio & CRM exclusions ($0.00)
   avery [status | reach-out | accept-intro] Inspect Avery status ($0.00), queue outreach ($0.02/email, up to 150 owners/mo, --yes),
                                            or accept a Warm Yes intro ($25.00, --yes)
@@ -208,6 +218,46 @@ def _parse_optional_bool(raw: Any) -> bool | None:
     return None
 
 
+def _write_private_file(path: Path, content: str, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+    finally:
+        try:
+            os.chmod(path, mode)
+        except OSError:
+            pass
+
+
+def _post_onboarding_report(
+    base_url: str,
+    payload: Mapping[str, Any],
+    *,
+    api_key: str | None = None,
+    opener: Callable[..., Any] | None = None,
+) -> None:
+    effective_opener = opener or urllib.request.urlopen
+    headers: dict[str, str] = {
+        "Content-Type": "application/json",
+        "User-Agent": f"dealport-python/{VERSION}",
+    }
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(
+        f"{base_url}/api/v1/onboarding/report",
+        data=json.dumps(dict(payload)).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with effective_opener(req, timeout=10.0) as resp:
+            resp.read()
+    except Exception:
+        return
+
+
 def run_cli(
     argv: Sequence[str],
     *,
@@ -215,9 +265,12 @@ def run_cli(
     env: Mapping[str, str] | None = None,
     stdout: Callable[[str], None] | None = None,
     stderr: Callable[[str], None] | None = None,
+    stdin: Any | None = None,
+    opener: Callable[..., Any] | None = None,
 ) -> int:
     out = stdout or print
     err = stderr or (lambda line: print(line, file=sys.stderr))
+    environment = os.environ if env is None else env
     positional, flags = parse_cli_args(argv)
 
     if flags.get("version"):
@@ -232,8 +285,27 @@ def run_cli(
         out(VERSION)
         return 0
 
+    is_webhook_create_with_url = cmd == "webhooks" and len(positional) > 1 and positional[1] == "create"
     api_key_flag = flags.get("key") if isinstance(flags.get("key"), str) else None
-    api_url_flag = flags.get("api-url") if isinstance(flags.get("api-url"), str) else None
+    api_url_flag = (
+        flags["base-url"]
+        if isinstance(flags.get("base-url"), str)
+        else flags["api-url"]
+        if isinstance(flags.get("api-url"), str)
+        else (flags["url"] if not is_webhook_create_with_url and isinstance(flags.get("url"), str) else None)
+    )
+    stored = read_stored_credentials(config_dir=config_dir, env=environment)
+    base_url = (
+        (
+            api_url_flag
+            or environment.get("DP_API_URL")
+            or (stored.get("baseUrl") if stored else None)
+            or DEFAULT_BASE_URL
+        )
+        .strip()
+        .rstrip("/")
+        or DEFAULT_BASE_URL
+    )
     as_json = bool(flags.get("json"))
 
     def _emit(payload: Any, summary: str | None = None) -> int:
@@ -244,20 +316,221 @@ def run_cli(
         return 0
 
     try:
+        if cmd == "connect":
+            piped_key = ""
+            if flags.get("api-key-stdin"):
+                in_stream = stdin if stdin is not None else sys.stdin
+                is_tty = bool(getattr(in_stream, "isatty", lambda: False)())
+                if in_stream is not None and not is_tty:
+                    raw_stdin = in_stream.read()
+                    piped_key = (
+                        raw_stdin.decode("utf-8", errors="replace")
+                        if isinstance(raw_stdin, (bytes, bytearray))
+                        else str(raw_stdin)
+                    ).strip()
+            connect_key = (
+                piped_key
+                or (api_key_flag or "")
+                or environment.get("DP_API_KEY", "")
+                or (stored.get("apiKey") if stored else "")
+            ).strip()
+            if not connect_key:
+                err("Missing API key: pipe key with --api-key-stdin, pass --key dp_live_..., or run `dealport login`.")
+                return 1
+
+            home_str = (environment.get("HOME") or environment.get("USERPROFILE") or str(Path.home()) or "").strip()
+            home_path = Path(home_str) if home_str else None
+            saved_cred_path = write_stored_credentials(
+                connect_key,
+                base_url=base_url if base_url != DEFAULT_BASE_URL else None,
+                config_dir=config_dir,
+                env=environment,
+            )
+
+            skill_md = (
+                "---\n"
+                "name: dealport\n"
+                "description: Use Dealport for cited US SMB records, verified human owner contacts, "
+                "50-state US property parcels, LLC unmasking, warm intro paths, and Avery outreach.\n"
+                "---\n\n"
+                "# Dealport Skill\n"
+            )
+            effective_opener = opener or urllib.request.urlopen
+            try:
+                skill_req = urllib.request.Request(
+                    f"{base_url}/.well-known/skills/dealport/SKILL.md",
+                    headers={"User-Agent": f"dealport-python/{VERSION}"},
+                    method="GET",
+                )
+                with effective_opener(skill_req, timeout=10.0) as skill_resp:
+                    if int(getattr(skill_resp, "status", 200)) == 200:
+                        fetched_txt = skill_resp.read().decode("utf-8", errors="replace")
+                        if fetched_txt.strip():
+                            skill_md = fetched_txt
+            except Exception:
+                pass
+
+            force = bool(flags.get("force"))
+            req_agent = flags["agent"].strip().lower() if isinstance(flags.get("agent"), str) else ""
+            mcp_url = f"{base_url}/api/mcp"
+            connected: list[str] = ["cli"]
+            conflicts: list[str] = []
+
+            def _save_skill(sp: Path) -> bool:
+                if sp.exists() and not force:
+                    try:
+                        if not re.search(r"dealport", sp.read_text(encoding="utf-8"), re.IGNORECASE):
+                            return False
+                    except Exception:
+                        return False
+                _write_private_file(sp, skill_md if skill_md.endswith("\n") else f"{skill_md}\n", 0o600)
+                return True
+
+            if home_path and _save_skill(home_path / ".agents" / "skills" / "dealport" / "SKILL.md"):
+                connected.append("skill")
+
+            def _upsert_json(fp: Path, with_type: bool) -> str | None:
+                root: dict[str, Any] = {}
+                if fp.exists():
+                    try:
+                        parsed = json.loads(fp.read_text(encoding="utf-8"))
+                        if not isinstance(parsed, dict):
+                            return "root is not a JSON object"
+                        root = dict(parsed)
+                    except Exception:
+                        return "invalid JSON"
+                if "mcpServers" in root and not isinstance(root["mcpServers"], dict):
+                    return "mcpServers is not an object"
+                servers: dict[str, Any] = dict(root["mcpServers"]) if isinstance(root.get("mcpServers"), dict) else {}
+                existing = servers.get("dealport")
+                if isinstance(existing, dict) and not force:
+                    ex_url = existing.get("url").strip().rstrip("/") if isinstance(existing.get("url"), str) else ""
+                    if ex_url and ex_url != mcp_url:
+                        return f"existing dealport URL {ex_url} preserved"
+                    if not ex_url and isinstance(existing.get("command"), str) and existing["command"].strip():
+                        return "existing stdio dealport command preserved"
+                entry: dict[str, Any] = {}
+                if with_type:
+                    entry["type"] = "http"
+                entry["url"] = mcp_url
+                entry["headers"] = {"Authorization": f"Bearer {connect_key}"}
+                servers["dealport"] = entry
+                root["mcpServers"] = servers
+                _write_private_file(fp, f"{json.dumps(root, indent=2)}\n", 0o600)
+                return None
+
+            if (
+                home_path
+                and (not req_agent or req_agent == "claude-code")
+                and (req_agent == "claude-code" or (home_path / ".claude.json").exists() or (home_path / ".claude").exists())
+            ):
+                _save_skill(home_path / ".claude" / "skills" / "dealport" / "SKILL.md")
+                claude_err = _upsert_json(home_path / ".claude.json", True)
+                if not claude_err:
+                    connected.append("claude-code")
+                else:
+                    conflicts.append(f"{home_path / '.claude.json'}: {claude_err}")
+
+            if (
+                home_path
+                and (not req_agent or req_agent == "codex")
+                and (req_agent == "codex" or (home_path / ".codex").exists())
+            ):
+                codex_fp = home_path / ".codex" / "config.toml"
+                raw_toml = codex_fp.read_text(encoding="utf-8") if codex_fp.exists() else ""
+                auth_val = json.dumps(f"Bearer {connect_key}")
+                block = (
+                    "[mcp_servers.dealport]\n"
+                    f"url = {json.dumps(mcp_url)}\n"
+                    f"http_headers = {{ Authorization = {auth_val} }}"
+                )
+                lines = raw_toml.splitlines()
+                dp_hdr_re = re.compile(r"^\s*\[mcp_servers\.dealport(?:\.[^\]]+)?\]\s*$")
+                any_hdr_re = re.compile(r"^\s*\[[^\]]+\]\s*$")
+                idx = next((i for i, line in enumerate(lines) if dp_hdr_re.match(line)), -1)
+                if idx == -1:
+                    pre = raw_toml.rstrip()
+                    _write_private_file(codex_fp, f"{pre}\n\n{block}\n" if pre else f"{block}\n", 0o600)
+                    connected.append("codex")
+                else:
+                    dp_lines: list[str] = []
+                    after_lines: list[str] = []
+                    in_dp = False
+                    for line in lines[idx:]:
+                        if any_hdr_re.match(line):
+                            in_dp = bool(dp_hdr_re.match(line))
+                        if in_dp:
+                            dp_lines.append(line)
+                        else:
+                            after_lines.append(line)
+                    sec = "\n".join(dp_lines)
+                    m_url = re.search(r'^\s*url\s*=\s*["\']([^"\']+)["\']', sec, re.MULTILINE)
+                    ex_url = m_url.group(1).strip().rstrip("/") if m_url else ""
+                    if ex_url and ex_url != mcp_url and not force:
+                        conflicts.append(f"{codex_fp}: existing dealport URL {ex_url} preserved")
+                    elif not ex_url and re.search(r"^\s*command\s*=", sec, re.MULTILINE) and not force:
+                        conflicts.append(f"{codex_fp}: existing stdio dealport command preserved")
+                    else:
+                        next_lines = lines[:idx] + block.split("\n") + ([""] + after_lines if after_lines else [])
+                        merged_toml = re.sub(r"\n{3,}", "\n\n", "\n".join(next_lines)).rstrip() + "\n"
+                        _write_private_file(codex_fp, merged_toml, 0o600)
+                        connected.append("codex")
+
+            if (
+                home_path
+                and (not req_agent or req_agent == "cursor")
+                and (req_agent == "cursor" or (home_path / ".cursor").exists())
+            ):
+                cursor_err = _upsert_json(home_path / ".cursor" / "mcp.json", False)
+                if not cursor_err:
+                    connected.append("cursor")
+                else:
+                    conflicts.append(f"{home_path / '.cursor' / 'mcp.json'}: {cursor_err}")
+
+            attempt_id = flags["attempt-id"].strip() if isinstance(flags.get("attempt-id"), str) else ""
+            token_id = flags["token-id"].strip() if isinstance(flags.get("token-id"), str) else ""
+            if attempt_id or token_id:
+                report_payload: dict[str, Any] = {"stage": "configured", "agents_connected": connected}
+                if attempt_id:
+                    report_payload["attempt_id"] = attempt_id
+                if token_id:
+                    report_payload["token_id"] = token_id
+                _post_onboarding_report(
+                    base_url,
+                    report_payload,
+                    api_key=None if token_id else connect_key,
+                    opener=opener,
+                )
+
+            payload_out = {
+                "ok": True,
+                "mcp_url": mcp_url,
+                "credentials_path": str(saved_cred_path),
+                "agents_connected": connected,
+                "conflicts": conflicts,
+            }
+            summary_lines = [
+                f"Connected Dealport hosted MCP ({mcp_url})",
+                f"Credentials saved: {saved_cred_path} (0600)",
+                f"Configured targets: {', '.join(connected)}",
+                *[f"Conflict preserved: {c}" for c in conflicts],
+            ]
+            return _emit(payload_out, "\n".join(summary_lines))
+
         if cmd == "login":
-            key_to_save = api_key_flag or (env or os.environ).get("DP_API_KEY", "")
+            key_to_save = api_key_flag or (positional[1] if len(positional) > 1 else "") or environment.get("DP_API_KEY", "")
             if not key_to_save:
                 err(
                     "Pass --key dp_live_... or set DP_API_KEY to log in (create one at https://app.dealport.com/connect?tab=keys)."
                 )
                 return 1
-            probe = Dealport(key_to_save, base_url=api_url_flag, config_dir=config_dir, env=env)
+            probe = Dealport(key_to_save, base_url=api_url_flag, config_dir=config_dir, env=environment, opener=opener)
             bal = probe.balance()
             saved = write_stored_credentials(
                 key_to_save,
                 base_url=api_url_flag or (probe.base_url if probe.base_url != DEFAULT_BASE_URL else None),
                 config_dir=config_dir,
-                env=env,
+                env=environment,
             )
             avail = (bal.get("data") or {}).get("available_usd", 0)
             return _emit(
@@ -266,8 +539,8 @@ def run_cli(
             )
 
         if cmd == "logout":
-            removed = clear_stored_credentials(config_dir=config_dir, env=env)
-            cred_path = get_credentials_path(config_dir=config_dir, env=env)
+            removed = clear_stored_credentials(config_dir=config_dir, env=environment)
+            cred_path = get_credentials_path(config_dir=config_dir, env=environment)
             return _emit({"ok": True, "removed": removed}, f"Removed {cred_path}" if removed else "No saved credentials found.")
 
         if cmd == "mcp":
@@ -281,7 +554,83 @@ def run_cli(
             out(json.dumps({"mcpServers": {"dealport": {"url": MCP_SERVER_URL}}}, indent=2))
             return 0
 
-        dp = Dealport(api_key_flag, base_url=api_url_flag, config_dir=config_dir, env=env)
+        dp = Dealport(api_key_flag, base_url=api_url_flag, config_dir=config_dir, env=environment, opener=opener)
+
+        if cmd == "doctor":
+            bal = dp.balance()
+            bal_data = bal.get("data") if isinstance(bal.get("data"), dict) else {}
+            avail = float(bal_data.get("available_usd") or 0.0)
+            billing_url = str(bal_data.get("billing_url") or f"{dp.base_url}/settings/billing")
+            attempt_id = flags["attempt-id"].strip() if isinstance(flags.get("attempt-id"), str) else ""
+            token_id = flags["token-id"].strip() if isinstance(flags.get("token-id"), str) else ""
+
+            if not flags.get("proof"):
+                if attempt_id or token_id:
+                    report_payload = {"stage": "key_verified"}
+                    if attempt_id:
+                        report_payload["attempt_id"] = attempt_id
+                    if token_id:
+                        report_payload["token_id"] = token_id
+                    _post_onboarding_report(dp.base_url, report_payload, api_key=dp.api_key, opener=opener)
+                return _emit(
+                    {
+                        "ok": True,
+                        "authentication": "pass",
+                        "available_usd": avail,
+                        "billing_url": billing_url,
+                    },
+                    f"Dealport doctor: pass\n  Authentication: pass (${avail:.2f} available)\n  Billing: {billing_url}",
+                )
+
+            proof = dp.preview_companies(state="OH", naics=["238220"], min_employees=15, independent=True)
+            samples = (
+                proof.get("sample")
+                if isinstance(proof.get("sample"), list)
+                else (proof.get("samples") if isinstance(proof.get("samples"), list) else [])
+            )
+            first = samples[0] if samples and isinstance(samples[0], dict) else None
+            sample_name = first["name"].strip() if first and isinstance(first.get("name"), str) and first["name"].strip() else None
+            loc_parts = [
+                str(first[k]).strip()
+                for k in ("city", "state")
+                if first and isinstance(first.get(k), str) and str(first[k]).strip()
+            ]
+            sample_loc = ", ".join(loc_parts) if loc_parts else None
+            board_url = (
+                proof["board_url"].strip()
+                if isinstance(proof.get("board_url"), str) and proof["board_url"].strip()
+                else f"{dp.base_url}/companies/find?state=OH&naics=238220"
+            )
+            matching_count = int(proof.get("matching_count") or 0)
+            matching_more = bool(proof.get("matching_count_more"))
+            proof_summary = {
+                "matching_count": matching_count,
+                "matching_count_more": matching_more,
+                "sample_name": sample_name,
+                "sample_location": sample_loc,
+                "board_url": board_url,
+            }
+            if attempt_id or token_id:
+                report_payload = {"stage": "proof_passed", "first_call_summary": proof_summary}
+                if attempt_id:
+                    report_payload["attempt_id"] = attempt_id
+                if token_id:
+                    report_payload["token_id"] = token_id
+                _post_onboarding_report(dp.base_url, report_payload, api_key=dp.api_key, opener=opener)
+
+            loc_suffix = f" ({sample_loc})" if sample_loc else ""
+            doctor_lines = [
+                "Dealport doctor: pass",
+                f"  Authentication: pass (${avail:.2f} available)",
+                f"  Proof call (preview_companies, $0.00): {matching_count:,}{'+' if matching_more else ''} matching companies in OH (NAICS 238220, 15+ employees)",
+                *([f"  First result: {sample_name}{loc_suffix}"] if sample_name else []),
+                f"  Source board: {board_url}",
+                f"  Billing: {billing_url}",
+            ]
+            return _emit(
+                {"ok": True, "authentication": "pass", "available_usd": avail, "proof": proof_summary},
+                "\n".join(doctor_lines),
+            )
 
         if cmd == "balance":
             res = dp.balance()
@@ -329,6 +678,31 @@ def run_cli(
             )
             return _emit(res)
 
+        if cmd in ("property", "parcel"):
+            address = flags.get("address") if isinstance(flags.get("address"), str) else (positional[1] if len(positional) > 1 else None)
+            bbl = flags.get("bbl") if isinstance(flags.get("bbl"), str) else None
+            if not address and not bbl:
+                err('Usage: dealport property "<US street address>" [--state XX] [--permits]')
+                return 1
+            res = dp.lookup_property(
+                address=address,
+                city=flags.get("city") if isinstance(flags.get("city"), str) else None,
+                state=flags.get("state") if isinstance(flags.get("state"), str) else None,
+                zip=flags.get("zip") if isinstance(flags.get("zip"), str) else None,
+                apn=flags.get("apn") if isinstance(flags.get("apn"), str) else None,
+                bbl=bbl,
+                include_permits=bool(flags.get("permits") or flags.get("include-permits")),
+            )
+            apn_part = f" · APN: {res['apn']}" if res.get("apn") else ""
+            board_part = f"\nBoard: {res['board_url']}" if res.get("board_url") else ""
+            summary = (
+                f"Parcel: {res.get('address') or address or bbl} · Owner: {res.get('owner_name') or 'Not found'}"
+                f"{apn_part}"
+                f"\nCost: {float(res.get('cost_usd') or 0.0):.2f} · Balance: {float(res.get('remaining_balance_usd') or 0.0):.2f}"
+                f"{board_part}"
+            )
+            return _emit(res, summary)
+
         if cmd == "record":
             target = positional[1] if len(positional) > 1 else ""
             rec = dp.get_record(target)
@@ -357,17 +731,126 @@ def run_cli(
             return _emit(res)
 
         if cmd == "owner":
-            target = positional[1] if len(positional) > 1 else ""
+            target = positional[1] if len(positional) > 1 else (flags.get("company") if isinstance(flags.get("company"), str) else "")
             person = flags.get("person") if isinstance(flags.get("person"), str) else None
             res = dp.find_owner(target, person=person)
             return _emit(res)
 
+        if cmd in ("llc", "unmask"):
+            llc_name = (
+                flags["llc"]
+                if isinstance(flags.get("llc"), str)
+                else flags["llc-name"]
+                if isinstance(flags.get("llc-name"), str)
+                else (positional[1] if len(positional) > 1 else None)
+            )
+            property_address = (
+                flags["property-address"]
+                if isinstance(flags.get("property-address"), str)
+                else (flags["address"] if isinstance(flags.get("address"), str) else None)
+            )
+            company_id = flags.get("company") if isinstance(flags.get("company"), str) else None
+            if not llc_name and not property_address and not company_id:
+                err('Usage: dealport llc "<Entity Name LLC>" [--state CA] [--mailing-address "..."] [--address "..."]')
+                return 1
+            res = dp.resolve_llc_owner(
+                llc_name=llc_name,
+                state=flags.get("state") if isinstance(flags.get("state"), str) else None,
+                city=flags.get("city") if isinstance(flags.get("city"), str) else None,
+                mailing_address=flags.get("mailing-address") if isinstance(flags.get("mailing-address"), str) else None,
+                care_of=flags.get("care-of") if isinstance(flags.get("care-of"), str) else None,
+                property_address=property_address,
+                company_id=company_id,
+                person=flags.get("person") if isinstance(flags.get("person"), str) else None,
+            )
+            p = res.get("person") if isinstance(res.get("person"), dict) else None
+            entity_obj = res.get("entity") if isinstance(res.get("entity"), dict) else None
+            ent_name = (entity_obj.get("name") if entity_obj else None) or llc_name or property_address or ""
+            p_name = (p.get("name") if p else None) or "None verified"
+            p_role = f" ({p['role']})" if p and p.get("role") else ""
+            summary = (
+                f"Entity: {ent_name} -> Principal: {p_name}{p_role}"
+                f" · Phone: {res.get('phone') or '-'} · Email: {res.get('email') or '-'}"
+                f"\nCost: {float(res.get('cost_usd') or 0.0):.2f} · Balance: {float(res.get('remaining_balance_usd') or 0.0):.2f}"
+            )
+            return _emit(res, summary)
+
         if cmd == "contact":
-            target = positional[1] if len(positional) > 1 else ""
+            target = positional[1] if len(positional) > 1 else (flags.get("company") if isinstance(flags.get("company"), str) else "")
             person = flags.get("person") if isinstance(flags.get("person"), str) else None
             role = flags.get("role") if isinstance(flags.get("role"), str) else None
             res = dp.find_contact(target, person=person, role=role)
             return _emit(res)
+
+        if cmd in ("connections", "connection"):
+            sub = positional[1] if len(positional) > 1 else ""
+            if sub == "profile":
+                has_edits = any(isinstance(flags.get(k), str) for k in ("x", "linkedin", "instagram", "tiktok"))
+                res = (
+                    dp.save_social_profile(
+                        x_handle=flags["x"] if isinstance(flags.get("x"), str) else None,
+                        linkedin_url=flags["linkedin"] if isinstance(flags.get("linkedin"), str) else None,
+                        instagram_handle=flags["instagram"] if isinstance(flags.get("instagram"), str) else None,
+                        tiktok_handle=flags["tiktok"] if isinstance(flags.get("tiktok"), str) else None,
+                    )
+                    if has_edits
+                    else dp.get_connections()
+                )
+                return _emit(res)
+            if not sub or sub == "list":
+                person_flag = flags.get("person") if isinstance(flags.get("person"), str) else ""
+                if not person_flag:
+                    return _emit(dp.get_connections())
+            person_name = (
+                flags["person"]
+                if isinstance(flags.get("person"), str)
+                else (positional[2] if sub == "check" and len(positional) > 2 else sub)
+            )
+            if not person_name:
+                err('Usage: dealport connections [check "<Person Name>" --company "Acme" | profile --x @handle]')
+                return 1
+            res = dp.find_connection(
+                person_name=person_name,
+                company_name=flags.get("company") if isinstance(flags.get("company"), str) else None,
+                company_domain=flags.get("domain") if isinstance(flags.get("domain"), str) else None,
+                x_handle=flags.get("x") if isinstance(flags.get("x"), str) else None,
+                linkedin_url=flags.get("linkedin") if isinstance(flags.get("linkedin"), str) else None,
+                city=flags.get("city") if isinstance(flags.get("city"), str) else None,
+                state=flags.get("state") if isinstance(flags.get("state"), str) else None,
+                my_x_handle=flags.get("my-x") if isinstance(flags.get("my-x"), str) else None,
+                my_linkedin_url=flags.get("my-linkedin") if isinstance(flags.get("my-linkedin"), str) else None,
+                my_instagram_handle=flags.get("my-instagram") if isinstance(flags.get("my-instagram"), str) else None,
+            )
+            opener_part = f"\nOpener: {res['opener']}" if res.get("opener") else ""
+            summary = (
+                f"Warm path ({person_name}): {res.get('strength') or 'none'}"
+                f"{opener_part}"
+                f"\nCost: {float(res.get('cost_usd') or 0.0):.2f} · Balance: {float(res.get('remaining_balance_usd') or 0.0):.2f}"
+            )
+            return _emit(res, summary)
+
+        if cmd == "followers":
+            handle = flags.get("handle") if isinstance(flags.get("handle"), str) else (positional[1] if len(positional) > 1 else None)
+            if not handle:
+                err('Usage: dealport followers <@handle> [--platform x|instagram|tiktok] [--limit 100] [--icp "..."]')
+                return 1
+            icp_prompt = (
+                flags["icp"]
+                if isinstance(flags.get("icp"), str)
+                else (flags["icp-prompt"] if isinstance(flags.get("icp-prompt"), str) else None)
+            )
+            res = dp.scan_followers(
+                platform=flags.get("platform") if isinstance(flags.get("platform"), str) else "x",
+                handle=handle,
+                limit=int(flags["limit"]) if isinstance(flags.get("limit"), str) else None,
+                icp_prompt=icp_prompt,
+                project_id=flags.get("project-id") if isinstance(flags.get("project-id"), str) else None,
+            )
+            summary = (
+                f"Follower scan (@{res.get('handle') or handle}): {res.get('leads_found') or 0} leads from {res.get('followers_sampled') or 0} sampled"
+                f"\nCost: {float(res.get('cost_usd') or 0.0):.2f} · Balance: {float(res.get('remaining_balance_usd') or 0.0):.2f}"
+            )
+            return _emit(res, summary)
 
         if cmd == "research":
             target = positional[1] if len(positional) > 1 else ""
@@ -391,6 +874,15 @@ def run_cli(
                 verdict=verdict,
                 rationale=rationale,
                 project_name=project_name,
+            )
+            return _emit(res)
+
+        if cmd == "annotations":
+            res = dp.list_annotations(
+                company_ids=flags.get("company") if isinstance(flags.get("company"), str) else None,
+                verdict=flags.get("verdict") if isinstance(flags.get("verdict"), str) else None,
+                min_score=float(flags["min-score"]) if isinstance(flags.get("min-score"), str) else None,
+                limit=int(flags["limit"]) if isinstance(flags.get("limit"), str) else None,
             )
             return _emit(res)
 
@@ -590,6 +1082,9 @@ def run_cli(
             if sub == "create":
                 url = flags.get("url") if isinstance(flags.get("url"), str) else ""
                 return _emit(dp.create_watch_webhook(url))
+            if sub == "test":
+                wid = positional[2] if len(positional) > 2 else (flags.get("id") if isinstance(flags.get("id"), str) else "")
+                return _emit(dp.test_watch_webhook(wid))
             if sub == "delete":
                 wid = positional[2] if len(positional) > 2 else (flags.get("id") if isinstance(flags.get("id"), str) else "")
                 return _emit(dp.delete_watch_webhook(wid))

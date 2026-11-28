@@ -188,12 +188,15 @@ const owner = await dispatchToolCall(dp, "find_owner", '{"company_id":"..."}');
 
 ---
 
-## Python SDK & Agent Tool Adapters (`python/`)
+## Python SDK, CLI & Agent Tool Adapters (`pip install dealport` / `uvx dealport`)
 
-Zero-dependency official Python package (`Python >= 3.10`, stdlib `urllib.request`, MIT) in [`python/`](./python) for Python apps and agent frameworks (OpenAI Agents SDK, Anthropic SDK, LangGraph/LangChain, CrewAI, Agno, LlamaIndex, AutoGen, DSPy):
+Zero-dependency official Python package (`Python >= 3.10`, stdlib `urllib.request`, MIT) in [`python/`](./python) for Python apps, CLI usage, and agent frameworks (OpenAI Agents SDK, Anthropic SDK, LangGraph/LangChain, CrewAI, Agno, LlamaIndex, AutoGen, DSPy):
 
 ```bash
-pip install "dealport @ git+https://github.com/Dealport-HQ/dealport.git#subdirectory=python"
+pip install dealport
+
+# Or run the CLI directly with uvx:
+uvx dealport preview --state OH --naics 238220 --independent --json
 ```
 
 ```python
@@ -221,16 +224,22 @@ tools = as_callables(dp)  # or openai_tools() / anthropic_tools()
 | Command | Description | Rate |
 | --- | --- | --- |
 | `dealport login [--key dp_live_...]` | Verify key via `/api/v1/balance` and save to `~/.config/dealport/credentials.json` | `$0.00` |
+| `dealport connect [--all] [--api-key-stdin]` | Configure hosted MCP and Dealport skill for Claude Code, Codex, and Cursor (`0600`) | `$0.00` |
+| `dealport doctor [--proof]` | Verify saved API key and run a free `preview_companies` proof call | `$0.00` |
 | `dealport logout` | Remove saved local credentials | `$0.00` |
 | `dealport balance` | Inspect available USD balance, spend caps, key scopes, and rates | `$0.00` |
 | `dealport preview [filters]` | Size matching company count and preview 5 sample companies | `$0.00` |
 | `dealport search [filters]` | Search 28M+ US private companies (`--state`, `--naics`, `--min-revenue`, `--independent`, ...) | `$0.01`/row |
 | `dealport buildings --borough <B>` | Search commercial/multifamily buildings (`--min-units`, `--loan-due-by`, `--loan-holder`, `--signal`) | `$0.01`/row |
+| `dealport property <address> [--permits]` | 50-state US parcel and deed owner lookup across 160M+ US parcels | `$0.03`/parcel |
 | `dealport record <id> [--evidence]` | Open a cited company (`UUID`) or building (`BBL`) Record and optional filing citations | `$0.01` |
 | `dealport pages <id_or_domain...>` | Read clean company website Markdown (`--paths /,/about`) | `$0.00` cached / `$0.01` live |
 | `dealport match <file.csv>` | Match up to 250 CSV rows by domain and fuzzy name (`--project`, `--watch`) | `$0.00` (`$0.05`/mo watch) |
 | `dealport owner <company_id>` | Resolve verified human principal + direct phone & email (`--person`) | `$0.09` hit / `$0.00` miss |
+| `dealport llc <name> [--state XX]` | Unmask any US LLC or property address to the verified human principal | `$0.09` hit / `$0.00` miss |
 | `dealport contact <company_id>` | Resolve direct contact phone & email (`--person`, `--role`) | `$0.09` hit / `$0.00` miss |
+| `dealport connections [check \| profile]` | Check warm social and career intro paths (`$0.02` hit / `$0.00` none) or save handles (`$0.00`) | `$0.00` / `$0.02` |
+| `dealport followers <@handle>` | Scan social followers (`x`, `instagram`, `tiktok`) against your buy-box | `$0.15` / 100 |
 | `dealport research <id> [--poll]` | Start or read deep cited company research (`--poll` waits until complete) | `$0.50` (`$0.00` poll) |
 | `dealport annotate --company <id>` | Save 0-100 `--score`, `--verdict`, `--rationale`, and `--field k=v` into a Project | `$0.00` |
 | `dealport annotations` | Query saved scores and rationales (`--verdict`, `--min-score`) | `$0.00` |
@@ -268,6 +277,14 @@ No subscription. New accounts start with a **$5.00 free USD balance**. Repeat re
 
 ### 2. Enterprise - Dealport runs it for you
 Dealport's team runs origination end-to-end: searches, Playbooks, custom domains, campaigns, pipeline, and CRM sync. Talk to Dealport at [dealport.com](https://dealport.com).
+
+---
+
+## Official Ecosystem & Starter Repositories
+
+- **[`Dealport-HQ/n8n-nodes-dealport`](https://github.com/Dealport-HQ/n8n-nodes-dealport):** Official n8n community node (`n8n-nodes-dealport`) and AI Agent tool for Dealport across 28M+ US private companies, commercial buildings, cited Records, and verified human owners.
+- **[`Dealport-HQ/dealport-starters`](https://github.com/Dealport-HQ/dealport-starters):** Runnable origination starter kits: PE & search fund buy-box agent, CRE loan-maturity & 50-state parcel owner radar, and zero-waste CRM CSV matcher & cited enricher.
+- **[`Dealport-HQ/dealport-revops`](https://github.com/Dealport-HQ/dealport-revops):** Official Dealport RevOps integrations and templates for Clay, Google Sheets, Airtable, Make.com, and Zapier.
 
 ---
 

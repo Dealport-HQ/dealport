@@ -83,13 +83,13 @@ def read_stored_credentials(
         return None
     if not isinstance(parsed, dict):
         return None
-    api_key = parsed.get("apiKey")
-    if not isinstance(api_key, str) or not api_key.strip():
+    raw_key = parsed.get("apiKey") if isinstance(parsed.get("apiKey"), str) and parsed["apiKey"].strip() else parsed.get("api_key")
+    if not isinstance(raw_key, str) or not raw_key.strip():
         return None
-    out: dict[str, str] = {"apiKey": api_key.strip()}
-    base_url = parsed.get("baseUrl")
-    if isinstance(base_url, str) and base_url.strip():
-        out["baseUrl"] = base_url.strip()
+    out: dict[str, str] = {"apiKey": raw_key.strip()}
+    raw_base = parsed.get("baseUrl") if isinstance(parsed.get("baseUrl"), str) and parsed["baseUrl"].strip() else parsed.get("api_url")
+    if isinstance(raw_base, str) and raw_base.strip():
+        out["baseUrl"] = raw_base.strip()
     saved_at = parsed.get("savedAt")
     if isinstance(saved_at, str) and saved_at.strip():
         out["savedAt"] = saved_at.strip()
@@ -107,12 +107,16 @@ def write_stored_credentials(
         raise ValueError("api_key is required to save Dealport credentials.")
     cred_path = get_credentials_path(config_dir=config_dir, env=env)
     cred_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    clean_key = api_key.strip()
     record: dict[str, str] = {
-        "apiKey": api_key.strip(),
+        "apiKey": clean_key,
+        "api_key": clean_key,
         "savedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
     if isinstance(base_url, str) and base_url.strip():
-        record["baseUrl"] = base_url.strip().rstrip("/")
+        clean_base = base_url.strip().rstrip("/")
+        record["baseUrl"] = clean_base
+        record["api_url"] = clean_base
     fd = os.open(str(cred_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -623,13 +627,332 @@ class Dealport:
             body["project_id"] = str(project_id)
         return self.request("/api/v1/companies/match", method="POST", body=body)
 
-    def find_owner(self, company_id: str, *, person: str | None = None) -> dict[str, Any]:
-        if not isinstance(company_id, str) or not company_id.strip():
-            raise DealportError(status=400, code="bad_request", message="company_id is required.")
-        body: dict[str, Any] = {"company_id": company_id.strip()}
-        if person:
-            body["person"] = str(person)
+    def find_owner(self, company_id: str | Mapping[str, Any], *, person: str | None = None) -> dict[str, Any]:
+        if isinstance(company_id, Mapping) and not (company_id.get("company_id") or company_id.get("companyId")):
+            llc_candidate = (
+                company_id.get("llc_name")
+                or company_id.get("llcName")
+                or company_id.get("entity_name")
+                or company_id.get("entityName")
+            )
+            prop_candidate = (
+                company_id.get("property_address")
+                or company_id.get("propertyAddress")
+                or company_id.get("address")
+            )
+            if llc_candidate or prop_candidate:
+                return self.resolve_llc_owner(company_id)
+
+        resolved_cid = (
+            company_id
+            if isinstance(company_id, str)
+            else (company_id.get("company_id") or company_id.get("companyId"))
+            if isinstance(company_id, Mapping)
+            else None
+        )
+        resolved_person = (
+            person
+            if person is not None
+            else (company_id.get("person") if isinstance(company_id, Mapping) else None)
+        )
+        if not isinstance(resolved_cid, str) or not resolved_cid.strip():
+            raise DealportError(
+                status=400,
+                code="bad_request",
+                message="company_id, llc_name, or property_address is required.",
+            )
+        body: dict[str, Any] = {"company_id": resolved_cid.strip()}
+        if resolved_person:
+            body["person"] = str(resolved_person)
         return self.request("/api/v1/owners", method="POST", body=body)
+
+    def lookup_property(
+        self,
+        address_or_input: str | Mapping[str, Any] | None = None,
+        *,
+        address: str | None = None,
+        city: str | None = None,
+        state: str | None = None,
+        zip: str | None = None,  # noqa: A002
+        apn: str | None = None,
+        bbl: str | None = None,
+        include_permits: bool = False,
+    ) -> dict[str, Any]:
+        opts: Mapping[str, Any] = (
+            {"address": address_or_input}
+            if isinstance(address_or_input, str)
+            else (address_or_input if isinstance(address_or_input, Mapping) else {})
+        )
+        resolved_address = address if address is not None else opts.get("address")
+        resolved_bbl = bbl if bbl is not None else opts.get("bbl")
+        has_addr = isinstance(resolved_address, str) and bool(resolved_address.strip())
+        has_bbl = isinstance(resolved_bbl, str) and bool(resolved_bbl.strip())
+        if not has_addr and not has_bbl:
+            raise DealportError(status=400, code="bad_request", message="address or bbl is required.")
+
+        resolved_city = city if city is not None else opts.get("city")
+        resolved_state = state if state is not None else opts.get("state")
+        resolved_zip = zip if zip is not None else opts.get("zip")
+        resolved_apn = apn if apn is not None else opts.get("apn")
+        resolved_permits = bool(include_permits or opts.get("include_permits") or opts.get("includePermits"))
+
+        body: dict[str, Any] = {}
+        if has_addr and isinstance(resolved_address, str):
+            body["address"] = resolved_address.strip()
+        if resolved_city:
+            body["city"] = str(resolved_city).strip()
+        if resolved_state:
+            body["state"] = str(resolved_state).strip()
+        if resolved_zip:
+            body["zip"] = str(resolved_zip).strip()
+        if resolved_apn:
+            body["apn"] = str(resolved_apn).strip()
+        if has_bbl and isinstance(resolved_bbl, str):
+            body["bbl"] = resolved_bbl.strip()
+        if resolved_permits:
+            body["include_permits"] = True
+        return self.request("/api/v1/properties/lookup", method="POST", body=body)
+
+    def resolve_llc_owner(
+        self,
+        llc_or_input: str | Mapping[str, Any] | None = None,
+        *,
+        llc_name: str | None = None,
+        state: str | None = None,
+        city: str | None = None,
+        mailing_address: str | None = None,
+        care_of: str | None = None,
+        property_address: str | None = None,
+        company_id: str | None = None,
+        person: str | None = None,
+    ) -> dict[str, Any]:
+        opts: Mapping[str, Any] = (
+            {"llc_name": llc_or_input}
+            if isinstance(llc_or_input, str)
+            else (llc_or_input if isinstance(llc_or_input, Mapping) else {})
+        )
+        resolved_llc = (
+            llc_name
+            if llc_name is not None
+            else (opts.get("llc_name") or opts.get("llcName") or opts.get("entity_name") or opts.get("entityName"))
+        )
+        resolved_prop = (
+            property_address
+            if property_address is not None
+            else (opts.get("property_address") or opts.get("propertyAddress") or opts.get("address"))
+        )
+        resolved_cid = (
+            company_id
+            if company_id is not None
+            else (opts.get("company_id") or opts.get("companyId"))
+        )
+        has_llc = isinstance(resolved_llc, str) and bool(resolved_llc.strip())
+        has_prop = isinstance(resolved_prop, str) and bool(resolved_prop.strip())
+        has_cid = isinstance(resolved_cid, str) and bool(resolved_cid.strip())
+        if not has_llc and not has_prop and not has_cid:
+            raise DealportError(
+                status=400,
+                code="bad_request",
+                message="llc_name, property_address, or company_id is required.",
+            )
+
+        resolved_state = state if state is not None else opts.get("state")
+        resolved_city = city if city is not None else opts.get("city")
+        resolved_mailing = (
+            mailing_address
+            if mailing_address is not None
+            else (opts.get("mailing_address") or opts.get("mailingAddress"))
+        )
+        resolved_care_of = care_of if care_of is not None else (opts.get("care_of") or opts.get("careOf"))
+        resolved_person = person if person is not None else opts.get("person")
+
+        body: dict[str, Any] = {}
+        if has_llc and isinstance(resolved_llc, str):
+            body["llc_name"] = resolved_llc.strip()
+        if resolved_state:
+            body["state"] = str(resolved_state).strip()
+        if resolved_city:
+            body["city"] = str(resolved_city).strip()
+        if resolved_mailing:
+            body["mailing_address"] = str(resolved_mailing).strip()
+        if resolved_care_of:
+            body["care_of"] = str(resolved_care_of).strip()
+        if has_prop and isinstance(resolved_prop, str):
+            body["property_address"] = resolved_prop.strip()
+        if has_cid and isinstance(resolved_cid, str):
+            body["company_id"] = resolved_cid.strip()
+        if resolved_person:
+            body["person"] = str(resolved_person).strip()
+        return self.request("/api/v1/owners/resolve", method="POST", body=body)
+
+    def get_connections(self, *, limit: int | None = None) -> dict[str, Any]:
+        qs = urllib.parse.urlencode([("limit", str(limit))]) if limit is not None else ""
+        return self.request(f"/api/v1/connections{f'?{qs}' if qs else ''}")
+
+    def save_social_profile(
+        self,
+        *,
+        x_handle: str | None = None,
+        linkedin_url: str | None = None,
+        instagram_handle: str | None = None,
+        tiktok_handle: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"action": "save_profile"}
+        if x_handle is not None:
+            body["x_handle"] = str(x_handle)
+        if linkedin_url is not None:
+            body["linkedin_url"] = str(linkedin_url)
+        if instagram_handle is not None:
+            body["instagram_handle"] = str(instagram_handle)
+        if tiktok_handle is not None:
+            body["tiktok_handle"] = str(tiktok_handle)
+        return self.request("/api/v1/connections", method="POST", body=body)
+
+    def find_connection(
+        self,
+        person_or_input: str | Mapping[str, Any] | None = None,
+        *,
+        person_name: str | None = None,
+        company_name: str | None = None,
+        company_domain: str | None = None,
+        x_handle: str | None = None,
+        linkedin_url: str | None = None,
+        city: str | None = None,
+        state: str | None = None,
+        my_x_handle: str | None = None,
+        my_linkedin_url: str | None = None,
+        my_instagram_handle: str | None = None,
+    ) -> dict[str, Any]:
+        opts: Mapping[str, Any] = (
+            {"person_name": person_or_input}
+            if isinstance(person_or_input, str)
+            else (person_or_input if isinstance(person_or_input, Mapping) else {})
+        )
+        target_obj = opts.get("target") if isinstance(opts.get("target"), Mapping) else opts
+        origin_obj = opts.get("origin") if isinstance(opts.get("origin"), Mapping) else None
+
+        resolved_person = (
+            person_name
+            if person_name is not None
+            else (target_obj.get("person_name") or target_obj.get("personName") or target_obj.get("person"))
+        )
+        if not isinstance(resolved_person, str) or not resolved_person.strip():
+            raise DealportError(status=400, code="bad_request", message="person_name is required.")
+
+        resolved_company = (
+            company_name
+            if company_name is not None
+            else (target_obj.get("company_name") or target_obj.get("companyName"))
+        )
+        resolved_domain = (
+            company_domain
+            if company_domain is not None
+            else (target_obj.get("company_domain") or target_obj.get("companyDomain"))
+        )
+        resolved_x = x_handle if x_handle is not None else (target_obj.get("x_handle") or target_obj.get("xHandle"))
+        resolved_li = (
+            linkedin_url
+            if linkedin_url is not None
+            else (target_obj.get("linkedin_url") or target_obj.get("linkedinUrl"))
+        )
+        resolved_city = city if city is not None else target_obj.get("city")
+        resolved_state = state if state is not None else target_obj.get("state")
+
+        resolved_my_x = (
+            my_x_handle
+            if my_x_handle is not None
+            else (
+                (origin_obj.get("x_handle") or origin_obj.get("xHandle"))
+                if origin_obj
+                else (opts.get("my_x_handle") or opts.get("myXHandle"))
+            )
+        )
+        resolved_my_li = (
+            my_linkedin_url
+            if my_linkedin_url is not None
+            else (
+                (origin_obj.get("linkedin_url") or origin_obj.get("linkedinUrl"))
+                if origin_obj
+                else (opts.get("my_linkedin_url") or opts.get("myLinkedinUrl"))
+            )
+        )
+        resolved_my_ig = (
+            my_instagram_handle
+            if my_instagram_handle is not None
+            else (
+                (origin_obj.get("instagram_handle") or origin_obj.get("instagramHandle"))
+                if origin_obj
+                else (opts.get("my_instagram_handle") or opts.get("myInstagramHandle"))
+            )
+        )
+
+        target_body: dict[str, Any] = {"person_name": resolved_person.strip()}
+        if resolved_company:
+            target_body["company_name"] = str(resolved_company)
+        if resolved_domain:
+            target_body["company_domain"] = str(resolved_domain)
+        if resolved_x:
+            target_body["x_handle"] = str(resolved_x)
+        if resolved_li:
+            target_body["linkedin_url"] = str(resolved_li)
+        if resolved_city:
+            target_body["city"] = str(resolved_city)
+        if resolved_state:
+            target_body["state"] = str(resolved_state)
+
+        body: dict[str, Any] = {"target": target_body}
+        if resolved_my_x or resolved_my_li or resolved_my_ig:
+            origin_body: dict[str, Any] = {}
+            if resolved_my_x:
+                origin_body["x_handle"] = str(resolved_my_x)
+            if resolved_my_li:
+                origin_body["linkedin_url"] = str(resolved_my_li)
+            if resolved_my_ig:
+                origin_body["instagram_handle"] = str(resolved_my_ig)
+            body["origin"] = origin_body
+        return self.request("/api/v1/connections", method="POST", body=body)
+
+    def scan_followers(
+        self,
+        handle_or_input: str | Mapping[str, Any] | None = None,
+        *,
+        platform: str | None = None,
+        handle: str | None = None,
+        limit: int | None = None,
+        icp_prompt: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        opts: Mapping[str, Any] = (
+            {"handle": handle_or_input}
+            if isinstance(handle_or_input, str)
+            else (handle_or_input if isinstance(handle_or_input, Mapping) else {})
+        )
+        resolved_handle = handle if handle is not None else opts.get("handle")
+        if not isinstance(resolved_handle, str) or not resolved_handle.strip():
+            raise DealportError(status=400, code="bad_request", message="handle is required.")
+        resolved_platform = platform if platform is not None else opts.get("platform")
+        resolved_limit = limit if limit is not None else opts.get("limit")
+        resolved_icp = (
+            icp_prompt
+            if icp_prompt is not None
+            else (opts.get("icp_prompt") or opts.get("icpPrompt") or opts.get("icp"))
+        )
+        resolved_project = (
+            project_id
+            if project_id is not None
+            else (opts.get("project_id") or opts.get("projectId"))
+        )
+        body: dict[str, Any] = {
+            "platform": str(resolved_platform).strip().lower() if resolved_platform else "x",
+            "handle": resolved_handle.strip(),
+        }
+        if resolved_limit is not None:
+            body["limit"] = int(resolved_limit)
+        if resolved_icp:
+            body["icp_prompt"] = str(resolved_icp)
+        if resolved_project:
+            body["project_id"] = str(resolved_project)
+        return self.request("/api/v1/followers/scan", method="POST", body=body)
 
     def find_contact(
         self,
