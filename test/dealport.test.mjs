@@ -226,6 +226,130 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
         });
       }
 
+      if (url.pathname === "/api/v1/records" && req.method === "GET") {
+        if (url.searchParams.get("preview") === "1") {
+          return send(200, {
+            total_matching: 318,
+            by_record_type: { filing: 210, contract: 108 },
+            sample: [
+              {
+                id: "rec_fil_0123456789abcdef01234567",
+                record_type: url.searchParams.get("record_type") ?? "filing",
+                subtype: "sec_form_d",
+                entity_name: "Buckeye Climate Control LLC",
+                state: url.searchParams.get("state") ?? "OH",
+              },
+            ],
+            cost_usd: 0,
+            remaining_balance_usd: 4.75,
+            board_url: "https://app.dealport.com/data/lmm_filings",
+          });
+        }
+        return send(200, {
+          data: [
+            {
+              id: "rec_fil_0123456789abcdef01234567",
+              kind: "market_record",
+              record_type: url.searchParams.get("record_type") ?? "filing",
+              subtype: "sec_form_d",
+              entity_name: "Buckeye Climate Control LLC",
+              state: url.searchParams.get("state") ?? "OH",
+              amount_usd: 1500000,
+              source_url: "https://www.sec.gov/Archives/edgar/data/0000000000",
+            },
+          ],
+          next_cursor: null,
+          cost_usd: 0.01,
+          remaining_balance_usd: 4.74,
+        });
+      }
+
+      if (url.pathname === "/api/v1/properties/lookup" && req.method === "POST") {
+        return send(200, {
+          address: parsedBody?.address ?? "412 Atlantic Avenue, Brooklyn, NY",
+          owner_name: "Atlantic Holdings LLC",
+          apn: "03-01234-0056",
+          include_permits: Boolean(parsedBody?.include_permits),
+          cost_usd: 0.03,
+          remaining_balance_usd: 4.72,
+          board_url: "https://app.dealport.com/properties/lookup",
+        });
+      }
+
+      if (url.pathname === "/api/v1/owners/resolve" && req.method === "POST") {
+        return send(200, {
+          entity: { name: parsedBody?.llc_name ?? "Atlantic Holdings LLC", state: parsedBody?.state ?? "NY" },
+          person: { name: "Elena Rostova", role: "Managing Member" },
+          phone: "+12125550144",
+          email: "elena@atlanticholdings.example",
+          cost_usd: 0.09,
+          remaining_balance_usd: 4.63,
+        });
+      }
+
+      if (url.pathname === "/api/v1/connections") {
+        if (req.method === "GET") {
+          return send(200, { data: { profile: { x_handle: "@buyer_team" }, recent_checks: [] } });
+        }
+        if (req.method === "POST") {
+          if (parsedBody?.action === "save_profile") {
+            return send(200, { ok: true, profile: { x_handle: parsedBody?.x_handle }, cost_usd: 0 });
+          }
+          return send(200, {
+            person_name: parsedBody?.target?.person_name,
+            strength: "mutual_follow",
+            opener: "Both follow @midwest_industrials on X.",
+            cost_usd: 0.02,
+            remaining_balance_usd: 4.61,
+          });
+        }
+      }
+
+      if (url.pathname === "/api/v1/followers/scan" && req.method === "POST") {
+        return send(200, {
+          platform: parsedBody?.platform ?? "x",
+          handle: String(parsedBody?.handle ?? "").replace(/^@/, ""),
+          followers_sampled: Number(parsedBody?.limit ?? 100),
+          leads_found: 6,
+          leads: [{ name: "Buckeye Climate Control LLC", company_id: SAMPLE_UUID_1 }],
+          cost_usd: 0.15,
+          remaining_balance_usd: 4.46,
+        });
+      }
+
+      if (url.pathname === `/api/v1/projects/${SAMPLE_UUID_2}/records` && req.method === "POST") {
+        return send(200, {
+          data: {
+            project_id: SAMPLE_UUID_2,
+            added_count: (parsedBody?.company_ids?.length ?? 0) + (parsedBody?.bbls?.length ?? 0),
+          },
+          cost_usd: 0,
+          remaining_balance_usd: 4.75,
+        });
+      }
+
+      if (url.pathname === "/api/v1/outcomes") {
+        if (req.method === "GET") {
+          return send(200, { data: [{ id: "ev_stage_1", stage: "meeting" }] });
+        }
+        if (req.method === "POST") {
+          return send(200, { ok: true, stage: parsedBody?.stage ?? "meeting", follow_up_on: parsedBody?.follow_up_on ?? null, cost_usd: 0 });
+        }
+      }
+
+      if (url.pathname === "/api/v1/touches" && req.method === "POST") {
+        return send(201, { data: { touch_id: "tch_1", logged: true, cost_usd: 0 } });
+      }
+
+      if (url.pathname === "/api/v1/corrections") {
+        if (req.method === "GET") {
+          return send(200, { data: [], cost_usd: 0 });
+        }
+        if (req.method === "POST") {
+          return send(201, { data: { ok: true, correction_id: "cor_1" }, cost_usd: 0 });
+        }
+      }
+
       if (url.pathname === `/api/v1/records/${SAMPLE_UUID_1}/evidence` && req.method === "GET") {
         return send(200, {
           data: {
@@ -1093,9 +1217,9 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     // Direct SDK calls across every method
     const dp = new Dealport({ apiKey: "dp_live_sdk", baseUrl });
-    assert.equal(VERSION, "0.1.6");
+    assert.equal(VERSION, "0.1.7");
     assert.equal((await dp.health()).ok, true);
-    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.6");
+    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.7");
     const balData = (await dp.balance()).data;
     assert.equal(balData.available_usd, 4.75);
     assert.equal(balData.action_rates_usd.owner_hit, 0.09);
@@ -1296,13 +1420,98 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     });
     assert.equal(existsSync(join(REPO_ROOT, "src", "tools.d.ts")), true);
 
-    // OpenAI Chat Completions & Responses formats + safety defaults
+    // OpenAI Chat Completions & Responses formats + safety defaults + 47/47 MCP tool parity
+    assert.equal(TOOL_SPECS.length, 47);
+    const expectedMcpToolNames = [
+      "account_balance",
+      "add_blocklist",
+      "add_to_project",
+      "annotate_companies",
+      "avery_accept_intro",
+      "avery_reach_out",
+      "avery_status",
+      "correct_record_fact",
+      "create_project",
+      "create_watch_webhook",
+      "delete_watch_webhook",
+      "fetch_company_pages",
+      "find_connection",
+      "find_contact",
+      "find_owner",
+      "flag_company_fact",
+      "get_annotations",
+      "get_record",
+      "get_research",
+      "list_blocklist",
+      "list_company_flags",
+      "list_playbooks",
+      "list_projects",
+      "list_watch_webhooks",
+      "log_touch",
+      "lookup_property",
+      "match_company_list",
+      "preview_companies",
+      "preview_market_records",
+      "project_leads",
+      "project_run_status",
+      "remove_blocklist",
+      "research_building_owners",
+      "research_company",
+      "resolve_llc_owner",
+      "run_project",
+      "save_playbook",
+      "save_project_search",
+      "scan_followers",
+      "search_buildings",
+      "search_companies",
+      "search_market_records",
+      "set_record_stage",
+      "test_watch_webhook",
+      "toggle_watch_webhook",
+      "watch_companies",
+      "what_changed",
+    ];
+    assert.deepEqual(
+      TOOL_SPECS.map((s) => s.name).slice().sort(),
+      expectedMcpToolNames,
+    );
+    assert.deepEqual(
+      TOOL_SPECS.filter((s) => s.readOnlyHint).map((s) => s.name).sort(),
+      [
+        "account_balance",
+        "avery_status",
+        "get_annotations",
+        "get_research",
+        "list_blocklist",
+        "list_company_flags",
+        "list_playbooks",
+        "list_projects",
+        "list_watch_webhooks",
+        "preview_companies",
+        "preview_market_records",
+        "project_leads",
+        "project_run_status",
+        "what_changed",
+      ],
+    );
+    assert.deepEqual(
+      TOOL_SPECS.filter((s) => s.destructiveHint).map((s) => s.name).sort(),
+      ["delete_watch_webhook", "remove_blocklist"],
+    );
+
     const oaChat = openaiTools();
+    assert.equal(oaChat.length, 45);
     const oaNames = new Set(oaChat.map((t) => t.function.name));
     assert.equal(oaNames.has("preview_companies"), true);
+    assert.equal(oaNames.has("preview_market_records"), true);
+    assert.equal(oaNames.has("search_market_records"), true);
+    assert.equal(oaNames.has("lookup_property"), true);
+    assert.equal(oaNames.has("resolve_llc_owner"), true);
+    assert.equal(oaNames.has("find_connection"), true);
+    assert.equal(oaNames.has("scan_followers"), true);
     assert.equal(oaNames.has("find_owner"), true);
     assert.equal(oaNames.has("research_building_owners"), true);
-    assert.equal(oaNames.has("get_record_evidence"), true);
+    assert.equal(oaNames.has("account_balance"), true);
     assert.equal(oaNames.has("avery_status"), true);
     assert.equal(oaNames.has("avery_reach_out"), false);
     assert.equal(oaNames.has("avery_accept_intro"), false);
@@ -1312,6 +1521,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
       strict: true,
       includeAveryMutations: true,
     });
+    assert.equal(oaResponsesStrict.length, 47);
     const reachOutResp = oaResponsesStrict.find((t) => t.name === "avery_reach_out");
     assert.ok(reachOutResp);
     assert.equal(reachOutResp.type, "function");
@@ -1380,8 +1590,46 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal(wrappedAiTools.preview_companies.wrapped, true);
     assert.equal(wrappedAiTools.preview_companies.inputSchema.jsonSchema.type, "object");
     assert.equal(wrappedAiTools.find_owner, undefined);
-    const aiBalance = await wrappedAiTools.balance.execute();
+    const aiBalance = await wrappedAiTools.account_balance.execute();
     assert.equal(aiBalance.data.available_usd, 4.75);
+    assert.equal((await dispatchToolCall(dp, "balance", {})).data.available_usd, 4.75);
+
+    // Market records preview, search, getMarketRecord & new 47-tool SDK methods + CLI records command
+    const mktPrev = await dp.previewMarketRecords({ recordType: "filing", state: "oh", hasPrincipal: true });
+    assert.equal(mktPrev.total_matching, 318);
+    assert.equal(mktPrev.cost_usd, 0);
+    const mktSearch = await dp.searchMarketRecords({ recordType: "filing", state: "OH", minAmountUsd: 100000 });
+    assert.equal(mktSearch.data[0].id, "rec_fil_0123456789abcdef01234567");
+    assert.equal(mktSearch.cost_usd, 0.01);
+    const mktRec = await dp.getMarketRecord("rec_fil_0123456789abcdef01234567");
+    assert.equal(mktRec.data.id, "rec_fil_0123456789abcdef01234567");
+
+    assert.equal((await dispatchToolCall(dp, "preview_market_records", { record_type: "filing", state: "OH" })).total_matching, 318);
+    assert.equal((await dispatchToolCall(dp, "search_market_records", { record_type: "filing", state: "OH" })).data.length, 1);
+    assert.equal((await dispatchToolCall(dp, "lookup_property", { address: "412 Atlantic Ave", state: "NY", include_permits: true })).owner_name, "Atlantic Holdings LLC");
+    assert.equal((await dispatchToolCall(dp, "resolve_llc_owner", { llc_name: "Atlantic Holdings LLC", state: "NY" })).person.name, "Elena Rostova");
+    assert.equal((await dispatchToolCall(dp, "find_connection", { person_name: "Elena Rostova", my_x_handle: "@buyer_team" })).strength, "mutual_follow");
+    assert.equal((await dispatchToolCall(dp, "scan_followers", { platform: "x", handle: "@hvac_weekly", limit: 100 })).leads_found, 6);
+    assert.equal((await dispatchToolCall(dp, "add_to_project", { project_id: SAMPLE_UUID_2, company_ids: [SAMPLE_UUID_1] })).data.project_id, SAMPLE_UUID_2);
+    assert.equal((await dispatchToolCall(dp, "save_project_search", { project_id: SAMPLE_UUID_2, weekly_quota: 35 })).data.weekly_quota, 35);
+    assert.equal((await dispatchToolCall(dp, "get_annotations", { verdict: "priority" })).data.count, 1);
+    assert.equal((await dispatchToolCall(dp, "toggle_watch_webhook", { webhook_id: "wh_1", active: true })).data.webhook.active, true);
+    assert.equal((await dispatchToolCall(dp, "test_watch_webhook", { webhook_id: "wh_1" })).data.tested, "wh_1");
+    assert.equal((await dispatchToolCall(dp, "set_record_stage", { company_id: SAMPLE_UUID_1, project_id: SAMPLE_UUID_2, stage: "meeting" })).stage, "meeting");
+    assert.equal((await dispatchToolCall(dp, "log_touch", { record: SAMPLE_UUID_1, how: "call", said: "Spoke with owner" })).data.logged, true);
+    assert.equal((await dispatchToolCall(dp, "correct_record_fact", { company_id: SAMPLE_UUID_1, fact: "owner_phone", right_value: "+16145550177" })).data.ok, true);
+    assert.equal((await dispatchToolCall(dp, "flag_company_fact", { company_id: SAMPLE_UUID_1, flag_type: "wrong_contact", summary: "Updated main number" })).data.flag.status, "open");
+    assert.equal((await dispatchToolCall(dp, "list_company_flags", { company_id: SAMPLE_UUID_1 })).data.count, 1);
+
+    const recCliIo = createIoCapture();
+    assert.equal(
+      await runCli(["records", "--type", "filing", "--state", "OH", "--preview"], {
+        env: { DP_API_KEY: "dp_live_tools_js", DP_API_URL: baseUrl },
+        io: recCliIo,
+      }),
+      0,
+    );
+    assert.match(recCliIo.stdoutText(), /Matching market records: 318/);
 
     await assert.rejects(() => dispatchToolCall(dp, "nonexistent_tool", {}), /Unknown Dealport tool/);
   });
@@ -1402,7 +1650,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.name, "dealport");
-    assert.equal(pkg.version, "0.1.6");
+    assert.equal(pkg.version, "0.1.7");
     assert.equal(VERSION, pkg.version);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.dependencies, undefined);
@@ -1688,7 +1936,12 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal(openapi.servers[0].url, "https://app.dealport.com/api/v1");
     assert.ok(openapi.paths["/balance"]);
     assert.ok(openapi.paths["/companies/preview"]);
+    assert.ok(openapi.paths["/records"]);
     assert.ok(openapi.paths["/records/{id}"]);
+    assert.ok(openapi.paths["/properties/lookup"]);
+    assert.ok(openapi.paths["/owners/resolve"]);
+    assert.ok(openapi.paths["/connections"]);
+    assert.ok(openapi.paths["/followers/scan"]);
     assert.ok(openapi.paths["/owners"]);
     assert.ok(openapi.paths["/playbooks"]);
     assert.ok(openapi.paths["/projects"]);

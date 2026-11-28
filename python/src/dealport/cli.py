@@ -23,7 +23,7 @@ from .client import (
     write_stored_credentials,
 )
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 
 HELP_TEXT = f"""Dealport Python CLI v{VERSION} - The SMB knowledge layer for agents and humans
 
@@ -44,7 +44,8 @@ Discovery, Records & Matching:
   buildings --borough <MN|BK|QN|BX|SI>     Search NYC commercial & multifamily properties ($0.01/record)
   building-owners <bbl1,bbl2>              Quote ($0.00) or resolve ($0.05/owner) NYC building principals
   property <address> [--permits]           50-state US parcel & deed owner lookup ($0.03/parcel, 30d free repeat)
-  record <id_or_bbl> [--evidence]          Open a cited company or building Record ($0.01)
+  record <id_or_bbl> [--evidence]          Open a cited company, building, or rec_* market Record ($0.01)
+  records [--type filing|manifest|...]     Search or --preview lower-middle-market filings, manifests, contracts & tax ($0.00 preview / $0.01 record)
   pages <id_or_domain...> [--paths /,...]  Read clean company website Markdown ($0.00 cached / $0.01 live)
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
@@ -711,6 +712,40 @@ def run_cli(
                 rec = {**rec, "evidence": ev.get("data") or ev}
             return _emit(rec)
 
+        if cmd == "records":
+            record_filters = {
+                "record_type": _first_str(flags, "type", "record-type", "family"),
+                "subtype": _first_str(flags, "subtype"),
+                "source_id": _first_str(flags, "source", "source-id"),
+                "state": _first_str(flags, "state"),
+                "city": _first_str(flags, "city"),
+                "zip": _first_str(flags, "zip"),
+                "q": _first_str(flags, "q") or (positional[1] if len(positional) > 1 else None),
+                "ein": _first_str(flags, "ein"),
+                "naics": _first_str(flags, "naics"),
+                "company_id": _first_str(flags, "company-id", "company"),
+                "min_amount": _first_str(flags, "min-amount"),
+                "max_amount": _first_str(flags, "max-amount"),
+                "filed_after": _first_str(flags, "filed-since", "filed-after"),
+                "filed_before": _first_str(flags, "filed-until", "filed-before"),
+                "has_principal": bool(flags.get("has-principal")),
+                "limit": _first_str(flags, "limit"),
+                "offset": _first_str(flags, "offset"),
+                "cursor": _first_str(flags, "cursor"),
+            }
+            if flags.get("preview"):
+                res = dp.preview_market_records(record_filters)
+                d = res.get("data") if isinstance(res.get("data"), dict) else res
+                total_matching = d.get("total_matching") if isinstance(d, dict) and d.get("total_matching") is not None else (d.get("matching_count") if isinstance(d, dict) else 0)
+                rem_bal = res.get("remaining_balance_usd") if res.get("remaining_balance_usd") is not None else (d.get("remaining_balance_usd") if isinstance(d, dict) else 0.0)
+                board = res.get("board_url") or (d.get("board_url") if isinstance(d, dict) else None)
+                summary = f"Matching market records: {total_matching or 0} · Cost: $0.00 · Balance: ${float(rem_bal or 0.0):.2f}" + (f"\nDatasets: {board}" if board else "")
+                return _emit(res, summary)
+            res = dp.search_market_records(record_filters)
+            rows = res.get("data") if isinstance(res.get("data"), list) else []
+            lines = [f"{r.get('id')}  [{r.get('record_type')}/{r.get('subtype') or ''}] {r.get('entity_name') or r.get('name')}" for r in rows]
+            return _emit(res, "\n".join(lines) if lines and not as_json else None)
+
         if cmd == "pages":
             target = positional[1] if len(positional) > 1 else ""
             res = dp.fetch_company_pages(
@@ -1085,6 +1120,16 @@ def run_cli(
             if sub == "test":
                 wid = positional[2] if len(positional) > 2 else (flags.get("id") if isinstance(flags.get("id"), str) else "")
                 return _emit(dp.test_watch_webhook(wid))
+            if sub in ("toggle", "update"):
+                wid = positional[2] if len(positional) > 2 else (flags.get("id") if isinstance(flags.get("id"), str) else "")
+                return _emit(
+                    dp.toggle_watch_webhook(
+                        wid,
+                        active=_parse_optional_bool(flags.get("active")),
+                        name=_first_str(flags, "name"),
+                        project_id=_first_str(flags, "project-id"),
+                    )
+                )
             if sub == "delete":
                 wid = positional[2] if len(positional) > 2 else (flags.get("id") if isinstance(flags.get("id"), str) else "")
                 return _emit(dp.delete_watch_webhook(wid))
@@ -1100,6 +1145,43 @@ def run_cli(
             if sub == "remove":
                 domain = flags.get("domain") if isinstance(flags.get("domain"), str) else (positional[2] if len(positional) > 2 else None)
                 return _emit(dp.remove_blocklist(domain=domain))
+
+        if cmd in ("flags", "flag"):
+            sub = "create" if cmd == "flag" else (positional[1] if len(positional) > 1 else "list")
+            if sub == "list":
+                return _emit(
+                    dp.list_company_flags(
+                        company_id=_first_str(flags, "company-id", "company"),
+                        flag_type=_first_str(flags, "flag-type", "type"),
+                        status=_first_str(flags, "status"),
+                        limit=int(flags["limit"]) if isinstance(flags.get("limit"), str) else None,
+                    )
+                )
+            if sub in ("create", "add"):
+                cid = _first_str(flags, "company", "company-id") or (positional[1 if cmd == "flag" else 2] if len(positional) > (1 if cmd == "flag" else 2) else "")
+                ftype = _first_str(flags, "type", "flag-type") or ""
+                summary_txt = _first_str(flags, "summary") or ""
+                if not cid or not ftype or not summary_txt:
+                    err('Usage: dealport flags create --company <uuid> --type <flag_type> --summary "..."')
+                    return 1
+                return _emit(
+                    dp.flag_company_fact(
+                        cid,
+                        ftype,
+                        summary_txt,
+                        field_name=_first_str(flags, "field-name", "field"),
+                        suggested_fix=_first_str(flags, "suggested-fix", "fix"),
+                        source_url=_first_str(flags, "source-url", "source"),
+                        agent_label=_first_str(flags, "agent-label", "agent"),
+                    )
+                )
+            if sub == "resolve":
+                fid = _first_str(flags, "id", "flag-id") or (positional[2] if len(positional) > 2 else "")
+                fstatus = _first_str(flags, "status") or ""
+                if not fid or not fstatus:
+                    err('Usage: dealport flags resolve --id <flag_id> --status <promoted|dismissed> [--note "..."]')
+                    return 1
+                return _emit(dp.resolve_company_flag(fid, fstatus, resolution_note=_first_str(flags, "note")))
 
         if cmd == "avery":
             sub = positional[1] if len(positional) > 1 else "status"

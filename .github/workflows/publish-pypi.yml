@@ -65,7 +65,7 @@ jobs:
           python -m venv /tmp/dealport-wheel-smoke
           /tmp/dealport-wheel-smoke/bin/pip install dist/*.whl
           /tmp/dealport-wheel-smoke/bin/dealport --version
-          /tmp/dealport-wheel-smoke/bin/python -c "import dealport, dealport.tools; assert len(dealport.tools.openai_tools(include_avery_mutations=True)) == 37"
+          /tmp/dealport-wheel-smoke/bin/python -c "import dealport, dealport.tools; assert len(dealport.tools.openai_tools(include_avery_mutations=True)) == 47"
 
       - name: Upload built distributions
         uses: actions/upload-artifact@v4

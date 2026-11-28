@@ -63,7 +63,7 @@ unmasked = dp.resolve_llc_owner("Atlantic Holdings LLC", state="NY")
 
 ## 2-Line Agent Tool Binding (`dealport.tools`)
 
-Bind all 37 Dealport tools directly into Python agent frameworks without external wrapper packages:
+Bind all 47 Dealport MCP tools directly into Python agent frameworks without external wrapper packages:
 
 ```python
 from dealport import Dealport
@@ -96,6 +96,7 @@ dealport preview --state OH --naics 238220 --min-employees 15 --independent
 dealport search --state OH --naics 238220 --limit 5 --json
 dealport property "412 Atlantic Avenue, Brooklyn, NY" --permits
 dealport llc "Atlantic Holdings LLC" --state NY
+dealport records --type filing --state OH --preview
 dealport record <company_id> --evidence
 dealport playbooks list
 dealport projects create --name "Ohio HVAC Mandate" --state OH --naics 238220 --independent

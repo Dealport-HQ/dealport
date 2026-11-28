@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dealport",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Size US SMB markets for $0.00, open cited company and commercial building Records across 28M+ US businesses, save ranked Projects, resolve verified human owners, and request double-opt-in introductions through Avery.",
   "author": {
     "name": "Dealport",

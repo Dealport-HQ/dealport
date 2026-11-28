@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Dealport API (V4)",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, 50-state US parcel records, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a warm network path check is $0.02 ($0.00 when none is found); a 50-state US parcel lookup is $0.03; a Playbook check or monthly Project watch is $0.05; a verified human company or LLC owner hit is $0.09 ($0.00 on miss); a social follower lead scan is $0.15 per 100 sampled followers; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email sent; an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
   },
   "servers": [
@@ -1190,8 +1190,8 @@
           "Records & Owners"
         ],
         "operationId": "getRecord",
-        "summary": "Open a cited company or NYC building record ($0.01; 30d repeat $0.00)",
-        "description": "Returns a complete cited company record (by Dealport UUID) or NYC building record (by 10-digit BBL), including primary filing facts (`filed`, `observed`, or `estimate`), principals, identifiers, sources, and freshness metadata. Costs $0.01 ($0.00 on repeat reads within 30 days).",
+        "summary": "Open a cited company, NYC building, or market filing/contract/manifest/tax record ($0.01; 30d repeat $0.00)",
+        "description": "Returns a complete cited company record (by Dealport UUID), NYC building record (by 10-digit BBL), or lower-middle-market filing, manifest, contract, tax document, permit, or web document record (by `rec_*` ID). Costs $0.01 ($0.00 on repeat reads within 30 days).",
         "x-price-usd": 0.01,
         "x-dealport-scope": "read",
         "parameters": [
@@ -1199,7 +1199,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Dealport company UUID or 10-digit NYC BBL.",
+            "description": "Dealport company UUID, 10-digit NYC BBL, or rec_* market record ID.",
             "schema": {
               "type": "string"
             }
@@ -5098,6 +5098,258 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/records": {
+      "get": {
+        "tags": [
+          "Records & Owners"
+        ],
+        "operationId": "searchMarketRecords",
+        "summary": "Search or preview filings, manifests, contracts, tax documents, permits, and company web documents ($0.01/record; preview=1 is $0.00)",
+        "description": "Searches Dealport's continuously refreshed lower-middle-market record ledger across corporate filings (SEC Form D, UCC liens, Secretary of State filings, Federal Register), industrial and maritime manifests, federal/state/municipal contracts, IRS Form 990 and business/property tax documents, facility permits, and public company documents. Pass `preview=1` for $0.00 market sizing and a 5-row sample. Without `preview=1`, each fresh record returned costs $0.01 ($0.00 on repeat reads within 30 days).",
+        "x-price-usd": 0.01,
+        "x-dealport-scope": "read",
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "description": "Set to 1 or true for a $0.00 count breakdown and 5-row sample.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "record_type",
+            "in": "query",
+            "required": false,
+            "description": "Record family filter.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "company_record",
+                "filing",
+                "manifest",
+                "contract",
+                "tax_document",
+                "permit",
+                "company_document"
+              ]
+            }
+          },
+          {
+            "name": "subtype",
+            "in": "query",
+            "required": false,
+            "description": "Specific filing or document subtype (e.g. sec_form_d, ucc_lien, irs_form_990, federal_prime_contract).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Keyword, entity name, counterparty, or title query.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Two-letter US state code.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "description": "City name filter.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "zip",
+            "in": "query",
+            "required": false,
+            "description": "5-digit ZIP code filter.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "company_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter records linked to a specific Dealport company UUID.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ein",
+            "in": "query",
+            "required": false,
+            "description": "9-digit employer identification number.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "naics",
+            "in": "query",
+            "required": false,
+            "description": "NAICS code prefix.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "min_amount",
+            "in": "query",
+            "required": false,
+            "description": "Minimum dollar value on contract, tax return, or lien.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "max_amount",
+            "in": "query",
+            "required": false,
+            "description": "Maximum dollar value on contract, tax return, or lien.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "filed_after",
+            "in": "query",
+            "required": false,
+            "description": "ISO date YYYY-MM-DD lower bound.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional upstream registry or feed identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filed_before",
+            "in": "query",
+            "required": false,
+            "description": "ISO date YYYY-MM-DD upper bound.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "has_principal",
+            "in": "query",
+            "required": false,
+            "description": "Pass 1 or true to restrict to records with a named officer, signer, or principal.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size from 1 to 50 (default 25).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Numeric pagination offset.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matched market records or $0.00 preview breakdown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "total_matching": {
+                      "type": "integer"
+                    },
+                    "total_matching_more": {
+                      "type": "boolean"
+                    },
+                    "by_record_type": {
+                      "type": "object"
+                    },
+                    "sample": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "cost_usd": {
+                      "type": "number"
+                    },
+                    "remaining_balance_usd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         }
       }

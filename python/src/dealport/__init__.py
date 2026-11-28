@@ -9,13 +9,14 @@ from .client import (
     clear_stored_credentials,
     get_credentials_path,
     normalize_company_filters,
+    normalize_market_record_filters,
     read_stored_credentials,
     resolve_api_key,
     write_stored_credentials,
 )
-from .tools import anthropic_tools, as_callables, dispatch_tool_call, openai_tools
+from .tools import TOOL_SPECS, anthropic_tools, as_callables, dispatch_tool_call, openai_tools
 
-__version__ = "0.1.6"
+__version__ = "0.1.7"
 
 __all__ = [
     "__version__",
@@ -24,12 +25,14 @@ __all__ = [
     "LLMS_TXT_URL",
     "Dealport",
     "DealportError",
+    "TOOL_SPECS",
     "get_credentials_path",
     "read_stored_credentials",
     "write_stored_credentials",
     "clear_stored_credentials",
     "resolve_api_key",
     "normalize_company_filters",
+    "normalize_market_record_filters",
     "openai_tools",
     "anthropic_tools",
     "as_callables",

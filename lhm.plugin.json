@@ -258,7 +258,81 @@
           "conversation_id": { "type": "string", "description": "Avery conversation identifier" }
         }
       }
+    },
+    {
+      "name": "lookup_property",
+      "description": "50-state US property and parcel lookup across 160M+ US parcels: returns deed owner of record, tax mailing address, APN, zoning, valuation, sale history, and cited county records ($0.03 per parcel; $0.00 on miss or 30-day repeat).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": { "type": "string", "description": "US street address across any of the 50 states" },
+          "state": { "type": "string", "description": "Optional two-letter US state code" },
+          "include_permits": { "type": "boolean", "description": "Include recent building permit history" }
+        }
+      }
+    },
+    {
+      "name": "resolve_llc_owner",
+      "description": "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal with verified direct phones, emails, and cited sources ($0.09 on verified contact hit; $0.00 on miss or 30-day repeat).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "llc_name": { "type": "string", "description": "US LLC, corporation, or holding entity name" },
+          "state": { "type": "string", "description": "Two-letter US state code" },
+          "property_address": { "type": "string", "description": "Optional US street address to unmask" }
+        }
+      }
+    },
+    {
+      "name": "find_connection",
+      "description": "Check direct follows, mutual social connections, and shared past employers or schools between your team and a target owner ($0.02 when a warm path is found; $0.00 when none is found).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["person_name"],
+        "properties": {
+          "person_name": { "type": "string", "description": "Full name of the target founder or owner" },
+          "company_name": { "type": "string", "description": "Target company or entity name" }
+        }
+      }
+    },
+    {
+      "name": "scan_followers",
+      "description": "Scan 10 to 500 followers on X, Instagram, or TikTok against your buy-box to surface qualified founders and owners linked to Dealport company Records ($0.15 per 100 sampled followers).",
+      "inputSchema": {
+        "type": "object",
+        "required": ["platform", "handle"],
+        "properties": {
+          "platform": { "type": "string", "enum": ["x", "instagram", "tiktok"], "description": "Social platform" },
+          "handle": { "type": "string", "description": "Public account handle" },
+          "limit": { "type": "integer", "description": "Followers to sample (10 to 500)" }
+        }
+      }
+    },
+    {
+      "name": "preview_market_records",
+      "description": "Size and preview lower-middle-market records across filings, manifests, contracts, tax documents, permits, and company web documents ($0.00).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "record_type": { "type": "string", "enum": ["company_record", "filing", "manifest", "contract", "tax_document", "permit", "company_document"], "description": "Record family" },
+          "state": { "type": "string", "description": "Two-letter US state code" },
+          "q": { "type": "string", "description": "Keyword, entity, or counterparty query" }
+        }
+      }
+    },
+    {
+      "name": "search_market_records",
+      "description": "Search cited lower-middle-market filings, manifests, contracts, tax documents, permits, and company web documents ($0.01 per fresh record; $0.00 repeat within 30 days).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "record_type": { "type": "string", "enum": ["company_record", "filing", "manifest", "contract", "tax_document", "permit", "company_document"], "description": "Record family" },
+          "state": { "type": "string", "description": "Two-letter US state code" },
+          "q": { "type": "string", "description": "Keyword, entity, or counterparty query" },
+          "limit": { "type": "integer", "description": "Maximum records to return (1 to 50)" }
+        }
+      }
     }
   ],
-  "version": "0.1.6"
+  "version": "0.1.7"
 }

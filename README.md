@@ -232,7 +232,8 @@ tools = as_callables(dp)  # or openai_tools() / anthropic_tools()
 | `dealport search [filters]` | Search 28M+ US private companies (`--state`, `--naics`, `--min-revenue`, `--independent`, ...) | `$0.01`/row |
 | `dealport buildings --borough <B>` | Search commercial/multifamily buildings (`--min-units`, `--loan-due-by`, `--loan-holder`, `--signal`) | `$0.01`/row |
 | `dealport property <address> [--permits]` | 50-state US parcel and deed owner lookup across 160M+ US parcels | `$0.03`/parcel |
-| `dealport record <id> [--evidence]` | Open a cited company (`UUID`) or building (`BBL`) Record and optional filing citations | `$0.01` |
+| `dealport record <id> [--evidence]` | Open a cited company (`UUID`), building (`BBL`), or `rec_*` market Record and optional filing citations | `$0.01` |
+| `dealport records [--type ...] [--preview]` | Search or `--preview` lower-middle-market filings, manifests, contracts, tax returns, permits, and company docs | `$0.00` preview / `$0.01` row |
 | `dealport pages <id_or_domain...>` | Read clean company website Markdown (`--paths /,/about`) | `$0.00` cached / `$0.01` live |
 | `dealport match <file.csv>` | Match up to 250 CSV rows by domain and fuzzy name (`--project`, `--watch`) | `$0.00` (`$0.05`/mo watch) |
 | `dealport owner <company_id>` | Resolve verified human principal + direct phone & email (`--person`) | `$0.09` hit / `$0.00` miss |
@@ -267,10 +268,13 @@ No subscription. New accounts start with a **$5.00 free USD balance**. Repeat re
 | Market sizing (`preview`), CSV matching (`match`), Playbooks, Projects, annotations, blocklist, flags, webhooks, diffs | **$0.00** |
 | Repeat reads within 30 days (`search`, `buildings`, `record`, `owner`, `research`) | **$0.00** |
 | Unverified / not-found owner lookup | **$0.00** |
-| Opening a company or building `Record` (`search`, `buildings`, `record`) | **$0.01** |
+| Opening a company, building, or market `Record` (`search`, `records`, `buildings`, `record`) | **$0.01** |
+| 50-state US property and parcel lookup (`property`, `$0.00` on miss or 30-day repeat) | **$0.03** |
 | Website Markdown fetch (`pages`) | **$0.00** cached / **$0.01** live |
+| Warm social and career connection check (`connections check`, `$0.00` when none found) | **$0.02** |
 | Playbook check (`projects run`), monthly company watch in a `Project`, or NYC building owner lookup | **$0.05** |
-| Verified human company owner / contact phone & email hit (`owner`, `contact`; `$0.00` on miss or 30-day repeat) | **$0.09** |
+| Verified human company or LLC owner / contact phone & email hit (`owner`, `llc`, `contact`; `$0.00` on miss or 30-day repeat) | **$0.09** |
+| Social follower audience lead scan (`followers`, `$0.00` when 0 sampled) | **$0.15** / 100 |
 | Deep cited company research (`research`) | **$0.50** |
 | Outreach by Avery (`avery reach-out --yes`, up to 150 owners/month self-serve) | **$0.02** / email |
 | Accepted double-opt-in Warm Yes introduction (`avery accept-intro --yes`) | **$25.00** |

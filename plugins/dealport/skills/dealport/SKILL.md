@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.6
+version: 0.1.7
 ---
 
 This plugin ships Dealport's remote MCP server (`https://app.dealport.com/api/mcp`, OAuth sign-in). If you cannot see Dealport's MCP tools yet, or a tool answers that authentication is required, the human connects Dealport in the app's MCP settings (in Claude Code: `/mcp`, pick `dealport`, Authenticate). Do not install the CLI for this when MCP is available.
@@ -28,7 +28,7 @@ Always execute sourcing and origination mandates in this order so the user gets 
 Start every mandate with `preview_companies` (`$0.00`) to check the total matching universe and review 5 sample companies with the user before opening paid records.
 
 ### Step 2: Pull Cited `Record`s & Website `pages` (`$0.01`/record, `$0.00` 30-day repeat)
-Use `search_companies`, `search_buildings`, `get_record`, `fetch_company_pages` (`$0.00` cached / `$0.01` live), or `match_company_list` (`$0.00` CSV list matching up to 250 rows). Always state whether revenue, headcount, and ownership facts are `filed`, `observed`, or `estimate`, and surface `record_url` / `board_url` links.
+Use `search_companies`, `preview_market_records` (`$0.00`), `search_market_records` (`$0.01`/record across filings, manifests, contracts, tax documents, permits, and company web documents), `search_buildings`, `get_record`, `fetch_company_pages` (`$0.00` cached / `$0.01` live), or `match_company_list` (`$0.00` CSV list matching up to 250 rows). Always state whether revenue, headcount, and ownership facts are `filed`, `observed`, or `estimate`, and surface `record_url` / `board_url` links.
 
 ### Step 3: Persist Ranked Scores & Monitor in a Dealport `Project` (`annotate_companies`, `$0.00`)
 Whenever you evaluate or rank candidate companies against a Playbook or buy-box rubric, **always write scores back into Dealport** with `annotate_companies` (`score` `0..100`, `verdict`: `priority` | `qualified` | `watch` | `pass`, `$0.00`) so the human user can inspect the living Project in their workspace UI (`list_projects`, `project_leads`, `get_annotations`).

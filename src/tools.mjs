@@ -37,6 +37,31 @@ const COMPANY_FILTER_PROPERTIES = {
   },
 };
 
+const MARKET_RECORD_FILTER_PROPERTIES = {
+  record_type: {
+    type: "string",
+    enum: ["company_record", "filing", "manifest", "contract", "tax_document", "permit", "company_document"],
+    description: "Record family: company_record, filing, manifest, contract, tax_document, permit, or company_document",
+  },
+  subtype: {
+    type: "string",
+    description: "Optional subtype such as sec_form_d, ucc_lien, irs_form_990, federal_prime_contract, hazardous_waste_manifest",
+  },
+  source_id: { type: "string", description: "Optional source identifier" },
+  q: { type: "string", description: "Keyword, entity name, counterparty, or document title query" },
+  state: { type: "string", description: "Two-letter US state code, e.g. TX, OH, NY" },
+  city: { type: "string", description: "Optional city name" },
+  zip: { type: "string", description: "Optional 5-digit ZIP code" },
+  company_id: { type: "string", description: "Optional Dealport company UUID" },
+  ein: { type: "string", description: "Optional 9-digit EIN" },
+  naics: { type: "string", description: "Optional NAICS code prefix" },
+  min_amount_usd: { type: "number", description: "Minimum dollar amount on contract, tax return, or lien" },
+  max_amount_usd: { type: "number", description: "Maximum dollar amount on contract, tax return, or lien" },
+  filed_after: { type: "string", description: "ISO date YYYY-MM-DD lower bound" },
+  filed_before: { type: "string", description: "ISO date YYYY-MM-DD upper bound" },
+  has_principal: { type: "boolean", description: "Restrict to records with a named officer, signer, or principal" },
+};
+
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -52,9 +77,12 @@ function deepFreeze(obj) {
 
 export const TOOL_SPECS = deepFreeze([
   {
-    name: "balance",
+    name: "account_balance",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "Read available plain-USD balance, spend caps, granted key scopes, and per-action USD rates ($0.00).",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
@@ -62,6 +90,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "preview_companies",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Size a US company buy-box for $0.00 before spending anything: returns matching_count and up to 5 sample companies.",
     parameters: {
@@ -74,6 +105,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "search_companies",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Search Dealport's 28M+ US company Records across state, NAICS codes, revenue, headcount, independence, or domain ($0.01/company; $0.00 repeat within 30 days).",
     parameters: {
@@ -88,9 +122,46 @@ export const TOOL_SPECS = deepFreeze([
     },
   },
   {
+    name: "preview_market_records",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+    description:
+      "Size and preview lower-middle-market records across filings (SEC Form D, UCC liens, SOS filings), manifests (hazardous waste, EPA TRI transfers, port/maritime cargo), contracts (USAspending federal and municipal/state), tax documents (IRS Form 990 returns, franchise/sales tax, tax liens), permits, and company web documents ($0.00: returns matching count, breakdown by record_type, and 5 sample rows).",
+    parameters: {
+      type: "object",
+      properties: cloneJson(MARKET_RECORD_FILTER_PROPERTIES),
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "search_market_records",
+    paid: true,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description:
+      "Search and retrieve cited lower-middle-market filings, manifests, contracts, tax documents, permits, and company web documents with amounts, counterparties, certifying officers, EINs, and direct filing/PDF URLs ($0.01 per fresh record returned; $0.00 repeat within 30 days).",
+    parameters: {
+      type: "object",
+      properties: {
+        ...cloneJson(MARKET_RECORD_FILTER_PROPERTIES),
+        limit: { type: "integer", description: "Maximum records to return (1 to 50, default 25)" },
+        offset: { type: "integer", description: "Pagination offset (default 0)" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "search_buildings",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Search NYC commercial and multifamily buildings by borough, unit count, loan maturity year, lender type, and property signals ($0.01/property; $0.00 repeat within 30 days).",
     parameters: {
@@ -121,28 +192,16 @@ export const TOOL_SPECS = deepFreeze([
     name: "get_record",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
-      "Open one cited company Record (UUID) or NYC building Record (10-digit BBL) with primary public-filing citations ($0.01; $0.00 repeat within 30 days).",
+      "Open one cited company Record (UUID), NYC building Record (10-digit BBL), or market Record (rec_* filing, manifest, contract, tax document, permit, or company document) with primary public-filing citations ($0.01; $0.00 repeat within 30 days).",
     parameters: {
       type: "object",
-      required: ["record_id"],
+      required: ["id"],
       properties: {
-        record_id: { type: "string", description: "Dealport company UUID or 10-digit NYC BBL" },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "get_record_evidence",
-    paid: false,
-    averyMutation: false,
-    description:
-      "Export primary public-filing evidence for a company Record already opened within the last 30 days ($0.00).",
-    parameters: {
-      type: "object",
-      required: ["record_id"],
-      properties: {
-        record_id: { type: "string", description: "Dealport company UUID" },
+        id: { type: "string", description: "Dealport company UUID, 10-digit NYC BBL, or rec_* market record id" },
       },
       additionalProperties: false,
     },
@@ -151,6 +210,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "fetch_company_pages",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Read clean Markdown from company websites by Dealport company UUID or domain ($0.00 cached within 30 days / $0.01 live).",
     parameters: {
@@ -180,6 +242,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "match_company_list",
     paid: false,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "Match a CSV string of company names and domains against Dealport's 28M+ US company Records for $0.00.",
     parameters: {
       type: "object",
@@ -197,6 +262,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "lookup_property",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "50-state US property and parcel lookup across 160M+ US parcels: returns deed owner of record, tax mailing address, APN, building attributes, zoning, valuation, sale history, and cited county records ($0.03 per parcel; $0.00 on miss or 30-day repeat).",
     parameters: {
@@ -217,6 +285,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "resolve_llc_owner",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal (piercing Registered Agents, CPA/law firms, and parent holding entities) with verified direct phones, emails, and cited public sources ($0.09 strictly on verified contact hit; $0.00 on miss, identity-only hit, or 30-day repeat).",
     parameters: {
@@ -238,6 +309,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "find_connection",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Check direct follows, mutual social connections, and shared past employers or schools between your team and a target owner or lead, returning connection strength and a natural one-line intro opener ($0.02 when a warm path is found; $0.00 when none is found or on 30-day repeat).",
     parameters: {
@@ -262,6 +336,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "scan_followers",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Scan 10 to 500 followers on X, Instagram, or TikTok against your buy-box to surface qualified founders, owners, operators, and investors linked to Dealport company Records ($0.15 per 100 sampled followers; $0.00 when zero followers are sampled).",
     parameters: {
@@ -281,6 +358,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "find_owner",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile ($0.09 on verified hit; $0.00 on miss).",
     parameters: {
@@ -297,6 +377,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "find_contact",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Resolve a company stakeholder's verified direct phone, email, and professional profile ($0.09 on verified hit; $0.00 on miss).",
     parameters: {
@@ -314,6 +397,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "research_building_owners",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Quote ($0.00 when confirm_max_usd is omitted) or resolve ($0.05/owner) human owners and contacts behind 1 to 50 NYC building BBLs.",
     parameters: {
@@ -339,6 +425,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "research_company",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Run deep cited company research covering operations, ownership structure, revenue, and principal contacts ($0.50; $0.00 repeat within 30 days).",
     parameters: {
@@ -352,9 +441,30 @@ export const TOOL_SPECS = deepFreeze([
     },
   },
   {
+    name: "get_research",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+    description:
+      "Read or poll a company research job started with research_company: running until done, then cited fields and numbered sources ($0.00).",
+    parameters: {
+      type: "object",
+      required: ["research_id"],
+      properties: {
+        research_id: { type: "string", description: "Research job identifier from research_company" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "list_playbooks",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "List Dealport first-party library Playbooks and workspace-authored Playbooks ($0.00).",
     parameters: {
       type: "object",
@@ -365,23 +475,12 @@ export const TOOL_SPECS = deepFreeze([
     },
   },
   {
-    name: "get_playbook",
-    paid: false,
-    averyMutation: false,
-    description: "Inspect a specific library template_key or workspace Playbook solution_version_id ($0.00).",
-    parameters: {
-      type: "object",
-      required: ["playbook_id"],
-      properties: {
-        playbook_id: { type: "string", description: "Playbook template key or solution_version_id" },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
     name: "save_playbook",
     paid: false,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Create or update a workspace Playbook with qualification rules, ranking factors, fields, and checks ($0.00).",
     parameters: {
@@ -405,6 +504,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "list_projects",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "List workspace Projects with Playbook, evaluated record counts, and qualified lead counts ($0.00).",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
@@ -412,6 +514,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "project_leads",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "Read ranked leads, scores, and rule verdicts in a Project ($0.00).",
     parameters: {
       type: "object",
@@ -433,6 +538,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "create_project",
     paid: false,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Create a Dealport Project from a Playbook template_key, solution_version_id, or custom rules, with optional saved company_search ($0.00).",
     parameters: {
@@ -453,10 +561,13 @@ export const TOOL_SPECS = deepFreeze([
     },
   },
   {
-    name: "project_source",
+    name: "save_project_search",
     paid: false,
     averyMutation: false,
-    description: "Read or update a Project's saved search, schedule, and monthly_budget_usd ($0.00).",
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description: "Save or update a Project's search filters, Playbook version, schedule, and monthly_budget_usd ($0.00).",
     parameters: {
       type: "object",
       required: ["project_id"],
@@ -464,10 +575,36 @@ export const TOOL_SPECS = deepFreeze([
         project_id: { type: "string", description: "Project UUID" },
         solution_version_id: { type: "string", description: "Workspace Playbook version UUID" },
         company_search: { type: "object", description: "Updated saved company search filters" },
+        property_search: { type: "object", description: "Updated saved property search filters" },
         enabled: { type: "boolean", description: "Enable or pause scheduled runs" },
         weekly_quota: { type: "integer", description: "Records per scheduled run (1 to 500)" },
         cadence: { type: "string", enum: ["weekly", "monthly"], description: "Schedule cadence" },
+        monday_of_month: { type: "integer", description: "Week index (1 to 4) when cadence is monthly" },
+        recheck: { type: "boolean", description: "Toggle monthly re-checking of qualified records" },
         monthly_budget_usd: { type: "number", description: "Monthly Project USD budget cap" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_to_project",
+    paid: true,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description:
+      "Add companies, NYC buildings (10-digit BBLs), national property keys, or people into a workspace Project ($0.00 unwatched; $0.05/company/month when watched).",
+    parameters: {
+      type: "object",
+      properties: {
+        company_ids: { type: "array", items: { type: "string" }, description: "Dealport company UUIDs" },
+        bbls: { type: "array", items: { type: "string" }, description: "NYC 10-digit BBLs" },
+        property_keys: { type: "array", items: { type: "string" }, description: "National property keys" },
+        people: { type: "array", items: { type: "object" }, description: "People records to add" },
+        project_id: { type: "string", description: "Target Project UUID" },
+        project_name: { type: "string", description: "Target Project name" },
+        watch: { type: "boolean", description: "Pass false to add companies unwatched at $0.00" },
       },
       additionalProperties: false,
     },
@@ -476,6 +613,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "run_project",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description:
       "Quote ($0.00 when confirm_max_usd is omitted) or start ($0.05/record) a background Playbook batch on a Project's saved search.",
     parameters: {
@@ -496,6 +636,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "project_run_status",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "Poll progress and qualified counts for a background Project Playbook batch ($0.00).",
     parameters: {
       type: "object",
@@ -511,12 +654,15 @@ export const TOOL_SPECS = deepFreeze([
     name: "annotate_companies",
     paid: false,
     averyMutation: false,
-    description: "Save 0-100 rubric score, verdict, and rationale for a company into a Dealport Project ($0.00).",
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description: "Save 0-100 rubric score, verdict, and rationale for companies into a Dealport Project ($0.00).",
     parameters: {
       type: "object",
-      required: ["company_id"],
       properties: {
         company_id: { type: "string", description: "Dealport company UUID" },
+        items: { type: "array", items: { type: "object" }, description: "Batch company score and rationale items" },
         project_name: { type: "string", description: "Target Project name" },
         project_id: { type: "string", description: "Target Project UUID" },
         score: { type: "number", description: "0 to 100 qualification score" },
@@ -531,9 +677,35 @@ export const TOOL_SPECS = deepFreeze([
     },
   },
   {
+    name: "get_annotations",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+    description: "Query saved 0-100 rubric scores, verdicts, rationales, and custom_fields across companies ($0.00).",
+    parameters: {
+      type: "object",
+      properties: {
+        company_ids: { type: "array", items: { type: "string" }, description: "Optional Dealport company UUIDs" },
+        verdict: {
+          type: "string",
+          enum: ["priority", "qualified", "watch", "pass"],
+          description: "Optional verdict filter",
+        },
+        min_score: { type: "integer", description: "Optional minimum rubric score (0 to 100)" },
+        limit: { type: "integer", description: "Maximum annotations to return (1 to 200)" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "watch_companies",
     paid: true,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Monitor target companies weekly in a Dealport Project for leadership, headcount, license, and filing signals ($0.05/company/month).",
     parameters: {
@@ -555,6 +727,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "what_changed",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "Read weekly leadership, staff, filing, license, and news signals across watched companies ($0.00).",
     parameters: {
       type: "object",
@@ -570,6 +745,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "list_watch_webhooks",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "List registered weekly Project change webhooks ($0.00).",
     parameters: {
       type: "object",
@@ -583,6 +761,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "create_watch_webhook",
     paid: false,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
     description: "Register an HTTPS webhook endpoint for weekly Project change events ($0.00).",
     parameters: {
       type: "object",
@@ -591,6 +772,47 @@ export const TOOL_SPECS = deepFreeze([
         target_url: { type: "string", description: "HTTPS listener URL" },
         name: { type: "string", description: "Optional webhook label" },
         project_id: { type: "string", description: "Optional Project UUID" },
+        event_types: { type: "array", items: { type: "string" }, description: "Event types filter" },
+        signal_categories: { type: "array", items: { type: "string" }, description: "Signal categories filter" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "toggle_watch_webhook",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description: "Pause, resume, or update an existing Project watch webhook ($0.00).",
+    parameters: {
+      type: "object",
+      required: ["webhook_id"],
+      properties: {
+        webhook_id: { type: "string", description: "Webhook identifier" },
+        active: { type: "boolean", description: "Set true to enable or false to pause" },
+        name: { type: "string", description: "Optional updated webhook label" },
+        project_id: { type: "string", description: "Optional Project UUID filter" },
+        event_types: { type: "array", items: { type: "string" }, description: "Optional updated event filter" },
+        signal_categories: { type: "array", items: { type: "string" }, description: "Optional updated signal category filter" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "test_watch_webhook",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: true,
+    description: "Send a signed webhook.test ping with X-Dealport-Signature to a Project watch webhook ($0.00).",
+    parameters: {
+      type: "object",
+      required: ["webhook_id"],
+      properties: {
+        webhook_id: { type: "string", description: "Webhook identifier" },
       },
       additionalProperties: false,
     },
@@ -599,6 +821,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "delete_watch_webhook",
     paid: false,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: true,
+    openWorldHint: false,
     description: "Delete a Project change webhook by ID ($0.00).",
     parameters: {
       type: "object",
@@ -613,6 +838,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "list_blocklist",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "List NDA, portfolio, CRM, and passed-deal exclusions in the workspace blocklist ($0.00).",
     parameters: {
       type: "object",
@@ -630,6 +858,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "add_blocklist",
     paid: false,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "Add company domains or names to the workspace exclusion blocklist ($0.00).",
     parameters: {
       type: "object",
@@ -653,6 +884,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "remove_blocklist",
     paid: false,
     averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: true,
+    openWorldHint: false,
     description: "Remove an entry from the workspace exclusion blocklist ($0.00).",
     parameters: {
       type: "object",
@@ -665,9 +899,169 @@ export const TOOL_SPECS = deepFreeze([
     },
   },
   {
+    name: "set_record_stage",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description:
+      "Set pipeline stage (contacted, no_answer, replied, meeting, nda, cim, ioi, loi, closed_won, or dead) and/or follow_up_on date on a Project record ($0.00).",
+    parameters: {
+      type: "object",
+      properties: {
+        run_id: { type: "string", description: "Run id from project_leads if known" },
+        project_id: { type: "string", description: "Project UUID when identifying by company_id or record" },
+        company_id: { type: "string", description: "Dealport company UUID" },
+        record: { type: "string", description: "Company UUID, 10-digit NYC BBL, property key, or person key" },
+        stage: {
+          type: "string",
+          enum: ["contacted", "no_answer", "replied", "meeting", "nda", "cim", "ioi", "loi", "closed_won", "dead"],
+          description: "New pipeline stage",
+        },
+        reason: {
+          type: "string",
+          enum: ["not_selling", "price", "timing", "wrong_fit", "unreachable", "other"],
+          description: "Reason when stage is dead",
+        },
+        note: { type: "string", description: "Optional note recorded with the stage change" },
+        follow_up_on: { type: "string", description: "Next follow-up date YYYY-MM-DD" },
+        follow_up_reason: { type: "string", description: "Optional follow-up reason" },
+        idempotency_key: { type: "string", description: "Optional idempotency key" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "log_touch",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description: "Log a call, email, text, letter, meeting, or note with an owner on a workspace Project record ($0.00).",
+    parameters: {
+      type: "object",
+      required: ["record", "how"],
+      properties: {
+        record: { type: "string", description: "Company UUID, 10-digit BBL, property key, or person key" },
+        how: {
+          type: "string",
+          enum: ["call", "email", "text", "letter", "meeting", "note"],
+          description: "Outreach touch channel",
+        },
+        direction: { type: "string", enum: ["out", "in"], description: "Touch direction (out or in)" },
+        said: { type: "string", description: "Brief summary of what was said" },
+        person: { type: "string", description: "Person contacted when different from the named owner" },
+        when: { type: "string", description: "ISO 8601 timestamp when the touch occurred" },
+        idempotency_key: { type: "string", description: "Optional idempotency key" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "correct_record_fact",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description:
+      "Save or withdraw a workspace-scoped correction for a wrong owner, owner_phone, owner_email, or main phone on a company, building, or person ($0.00).",
+    parameters: {
+      type: "object",
+      properties: {
+        withdraw_correction_id: { type: "string", description: "Correction ID to withdraw" },
+        company_id: { type: "string", description: "Company UUID" },
+        bbl: { type: "string", description: "10-digit NYC BBL" },
+        person_name: { type: "string", description: "Person name" },
+        person_page: { type: "string", description: "Person page key" },
+        fact: {
+          type: "string",
+          enum: ["owner", "owner_phone", "owner_email", "phone"],
+          description: "Fact being corrected",
+        },
+        wrong_value: { type: "string", description: "Current wrong value shown" },
+        right_value: { type: "string", description: "Replacement value if known" },
+        right_role: { type: "string", description: "Replacement role when fact is owner" },
+        note: { type: "string", description: "Optional note explaining the correction" },
+        look_again: { type: "boolean", description: "Whether to search for an alternate contact" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "flag_company_fact",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+    description:
+      "Submit a stale, missing, or changed company fact flag to Dealport's curator queue with optional suggested_fix and source_url ($0.00).",
+    parameters: {
+      type: "object",
+      required: ["company_id", "flag_type", "summary"],
+      properties: {
+        company_id: { type: "string", description: "Canonical Dealport company UUID" },
+        flag_type: {
+          type: "string",
+          enum: [
+            "acquired_or_merged",
+            "owner_changed_or_retired",
+            "wrong_contact",
+            "closed_or_inactive",
+            "capability_or_size_mismatch",
+            "other",
+          ],
+          description: "Fact discrepancy kind",
+        },
+        summary: { type: "string", description: "Concise explanation of the discrepancy" },
+        field_name: { type: "string", description: "Optional affected field name" },
+        suggested_fix: { type: "string", description: "Optional proposed replacement value" },
+        source_url: { type: "string", description: "Optional cited https:// source URL" },
+        agent_label: { type: "string", description: "Optional agent identifier" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_company_flags",
+    paid: false,
+    averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+    description: "Read submitted company fact curation flags and curator resolution status ($0.00).",
+    parameters: {
+      type: "object",
+      properties: {
+        company_id: { type: "string", description: "Optional Dealport company UUID filter" },
+        flag_type: {
+          type: "string",
+          enum: [
+            "acquired_or_merged",
+            "owner_changed_or_retired",
+            "wrong_contact",
+            "closed_or_inactive",
+            "capability_or_size_mismatch",
+            "other",
+          ],
+          description: "Optional flag_type filter",
+        },
+        status: { type: "string", enum: ["open", "promoted", "dismissed"], description: "Optional status filter" },
+        limit: { type: "integer", description: "Maximum flags to return (1 to 200)" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "avery_status",
     paid: false,
     averyMutation: false,
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Read active owner conversations and pending Warm Yes introductions from Avery (Dealport's AI outreach specialist) ($0.00).",
     parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -676,6 +1070,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "avery_reach_out",
     paid: true,
     averyMutation: true,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description:
       "Ask Avery (Dealport's AI outreach specialist, who always discloses she is an AI) to reach out to a company's owner ($0.02 per email Avery sends, up to 150 owners/month self-serve).",
     parameters: {
@@ -697,6 +1094,9 @@ export const TOOL_SPECS = deepFreeze([
     name: "avery_accept_intro",
     paid: true,
     averyMutation: true,
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
     description: "Accept a double-opt-in Warm Yes owner introduction from Avery ($25.00).",
     parameters: {
       type: "object",
@@ -709,7 +1109,8 @@ export const TOOL_SPECS = deepFreeze([
   },
 ]);
 
-const KNOWN_TOOL_NAMES = new Set(TOOL_SPECS.map((spec) => spec.name));
+const LEGACY_TOOL_ALIASES = new Set(["balance", "get_playbook", "get_record_evidence", "project_source"]);
+const KNOWN_TOOL_NAMES = new Set([...TOOL_SPECS.map((spec) => spec.name), ...LEGACY_TOOL_ALIASES]);
 
 function selectSpecs(options = {}) {
   const includePaid = options.includePaid ?? options.include_paid ?? true;
@@ -803,6 +1204,7 @@ export async function dispatchToolCall(client, name, args = {}) {
   }
 
   switch (name) {
+    case "account_balance":
     case "balance":
       return client.balance();
     case "preview_companies": {
@@ -815,12 +1217,16 @@ export async function dispatchToolCall(client, name, args = {}) {
       if (filters.name_starts_with && !filters.q) filters.q = filters.name_starts_with;
       return client.searchCompanies(filters);
     }
+    case "preview_market_records":
+      return client.previewMarketRecords(parsedArgs);
+    case "search_market_records":
+      return client.searchMarketRecords(parsedArgs);
     case "search_buildings":
       return client.searchBuildings(parsedArgs);
     case "get_record":
-      return client.getRecord(parsedArgs.record_id ?? parsedArgs.recordId ?? parsedArgs.id);
+      return client.getRecord(parsedArgs.id ?? parsedArgs.record_id ?? parsedArgs.recordId);
     case "get_record_evidence":
-      return client.getRecordEvidence(parsedArgs.record_id ?? parsedArgs.recordId ?? parsedArgs.id);
+      return client.getRecordEvidence(parsedArgs.id ?? parsedArgs.record_id ?? parsedArgs.recordId);
     case "fetch_company_pages":
       return client.fetchPages(parsedArgs);
     case "match_company_list":
@@ -841,6 +1247,8 @@ export async function dispatchToolCall(client, name, args = {}) {
       return client.researchBuildingOwners(parsedArgs);
     case "research_company":
       return client.researchCompany(parsedArgs);
+    case "get_research":
+      return client.getResearch(parsedArgs.research_id ?? parsedArgs.researchId ?? parsedArgs.id, parsedArgs);
     case "list_playbooks":
       return client.listPlaybooks(parsedArgs);
     case "get_playbook":
@@ -855,10 +1263,13 @@ export async function dispatchToolCall(client, name, args = {}) {
     }
     case "create_project":
       return client.createProject(parsedArgs);
+    case "save_project_search":
     case "project_source": {
       const { project_id, projectId, ...patch } = parsedArgs;
       return client.projectSource(project_id ?? projectId, patch);
     }
+    case "add_to_project":
+      return client.addToProject(parsedArgs);
     case "run_project": {
       const { project_id, projectId, ...runOpts } = parsedArgs;
       return client.runProject(project_id ?? projectId, runOpts);
@@ -870,6 +1281,8 @@ export async function dispatchToolCall(client, name, args = {}) {
       );
     case "annotate_companies":
       return client.annotateCompanies(parsedArgs);
+    case "get_annotations":
+      return client.getAnnotations(parsedArgs);
     case "watch_companies":
       return client.watchCompanies(parsedArgs);
     case "what_changed":
@@ -878,6 +1291,10 @@ export async function dispatchToolCall(client, name, args = {}) {
       return client.webhooks.list(parsedArgs);
     case "create_watch_webhook":
       return client.webhooks.create(parsedArgs);
+    case "toggle_watch_webhook":
+      return client.webhooks.update(parsedArgs);
+    case "test_watch_webhook":
+      return client.webhooks.test(parsedArgs.webhook_id ?? parsedArgs.webhookId ?? parsedArgs.id);
     case "delete_watch_webhook":
       return client.webhooks.delete(parsedArgs.webhook_id ?? parsedArgs.webhookId ?? parsedArgs.id);
     case "list_blocklist":
@@ -886,6 +1303,16 @@ export async function dispatchToolCall(client, name, args = {}) {
       return client.blocklist.add(parsedArgs);
     case "remove_blocklist":
       return client.blocklist.remove(parsedArgs);
+    case "set_record_stage":
+      return client.setRecordStage(parsedArgs);
+    case "log_touch":
+      return client.logTouch(parsedArgs);
+    case "correct_record_fact":
+      return client.correctRecordFact(parsedArgs);
+    case "flag_company_fact":
+      return client.flagCompanyFact(parsedArgs);
+    case "list_company_flags":
+      return client.listCompanyFlags(parsedArgs);
     case "avery_status":
       return client.avery.status();
     case "avery_reach_out":

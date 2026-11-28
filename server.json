@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.dealport/dealport",
   "title": "Dealport",
-  "description": "28M+ US private companies, commercial buildings, cited filings, owner contacts & Avery intros.",
-  "version": "0.1.6",
+  "description": "28M+ US private companies, 50-state parcels, cited filings, owner contacts & Avery intros.",
+  "version": "0.1.7",
   "websiteUrl": "https://dealport.com",
   "icons": [
     {

@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const VERSION = "0.1.6";
+export const VERSION = "0.1.7";
 export const DEFAULT_BASE_URL = "https://app.dealport.com";
 export const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -227,6 +227,73 @@ function filtersToSearchParams(normalized) {
     } else {
       qs.set(key, String(value));
     }
+  }
+  return qs;
+}
+
+export const MARKET_RECORD_TYPES = Object.freeze([
+  "company_record",
+  "filing",
+  "manifest",
+  "contract",
+  "tax_document",
+  "permit",
+  "company_document",
+]);
+
+export function normalizeMarketRecordFilters(filters = {}) {
+  if (!filters || typeof filters !== "object") return {};
+  const out = {};
+  const rawType = filters.recordType ?? filters.record_type ?? filters.type ?? filters.family;
+  if (typeof rawType === "string" && rawType.trim()) out.record_type = rawType.trim().toLowerCase();
+  if (typeof filters.subtype === "string" && filters.subtype.trim()) out.subtype = filters.subtype.trim();
+  const sourceId = filters.sourceId ?? filters.source_id ?? filters.source;
+  if (typeof sourceId === "string" && sourceId.trim()) out.source_id = sourceId.trim();
+  if (typeof filters.q === "string" && filters.q.trim()) out.q = filters.q.trim();
+  if (typeof filters.state === "string" && filters.state.trim()) out.state = filters.state.trim().toUpperCase();
+  if (typeof filters.city === "string" && filters.city.trim()) out.city = filters.city.trim();
+  if (typeof filters.zip === "string" && filters.zip.trim()) out.zip = filters.zip.trim();
+  const companyId = filters.companyId ?? filters.company_id ?? filters.company;
+  if (typeof companyId === "string" && companyId.trim()) out.company_id = companyId.trim();
+  if (typeof filters.ein === "string" && filters.ein.trim()) out.ein = filters.ein.replace(/\D+/g, "");
+  if (typeof filters.naics === "string" && filters.naics.trim()) out.naics = filters.naics.trim();
+
+  const minAmt = filters.minAmountUsd ?? filters.min_amount_usd ?? filters.minAmount ?? filters.min_amount;
+  if (minAmt !== undefined && minAmt !== null && minAmt !== "") {
+    out.min_amount = typeof minAmt === "number" ? minAmt : String(minAmt).trim();
+  }
+  const maxAmt = filters.maxAmountUsd ?? filters.max_amount_usd ?? filters.maxAmount ?? filters.max_amount;
+  if (maxAmt !== undefined && maxAmt !== null && maxAmt !== "") {
+    out.max_amount = typeof maxAmt === "number" ? maxAmt : String(maxAmt).trim();
+  }
+
+  const filedAfter = filters.filedAfter ?? filters.filed_after ?? filters.filedSince ?? filters.filed_since;
+  if (typeof filedAfter === "string" && filedAfter.trim()) out.filed_after = filedAfter.trim();
+  const filedBefore = filters.filedBefore ?? filters.filed_before ?? filters.filedUntil ?? filters.filed_until;
+  if (typeof filedBefore === "string" && filedBefore.trim()) out.filed_before = filedBefore.trim();
+
+  if (filters.hasPrincipal === true || filters.has_principal === true) {
+    out.has_principal = true;
+  }
+  if (filters.limit !== undefined && filters.limit !== null && filters.limit !== "") {
+    out.limit = typeof filters.limit === "number" ? filters.limit : String(filters.limit).trim();
+  }
+  if (filters.offset !== undefined && filters.offset !== null && filters.offset !== "") {
+    out.offset = typeof filters.offset === "number" ? filters.offset : String(filters.offset).trim();
+  }
+  if (filters.cursor !== undefined && filters.cursor !== null && String(filters.cursor).trim() !== "") {
+    out.cursor = String(filters.cursor).trim();
+  }
+  return out;
+}
+
+function marketFiltersToSearchParams(normalized, { preview = false } = {}) {
+  const qs = new URLSearchParams();
+  if (preview) qs.set("preview", "1");
+  for (const [key, value] of Object.entries(normalized)) {
+    if (value === undefined || value === null || value === "") continue;
+    if (value === true) qs.set(key, "1");
+    else qs.set(key, String(value));
   }
   return qs;
 }
@@ -468,6 +535,7 @@ export class Dealport {
       list: () => this.listProjects(),
       leads: (projectId, params = {}) => this.getProjectLeads(projectId, params),
       create: (input = {}) => this.createProject(input),
+      addRecords: (projectId, input = {}) => this.addToProject({ ...(input ?? {}), projectId }),
       source: (projectId, patch) => this.projectSource(projectId, patch),
       getSource: (projectId) => this.getProjectSource(projectId),
       updateSource: (projectId, patch = {}) => this.updateProjectSource(projectId, patch),
@@ -1224,6 +1292,221 @@ export class Dealport {
     const projectId = params.projectId ?? params.project_id;
     if (projectId) qs.set("project_id", String(projectId));
     return this.request(`/api/v1/watch${qs.toString() ? `?${qs.toString()}` : ""}`);
+  }
+
+  accountBalance() {
+    return this.balance();
+  }
+
+  previewMarketRecords(filters = {}) {
+    const normalized = normalizeMarketRecordFilters(filters);
+    delete normalized.cursor;
+    delete normalized.offset;
+    const qs = marketFiltersToSearchParams(normalized, { preview: true });
+    return this.request(`/api/v1/records?${qs.toString()}`);
+  }
+
+  searchMarketRecords(filters = {}) {
+    const normalized = normalizeMarketRecordFilters(filters);
+    const qs = marketFiltersToSearchParams(normalized, { preview: false });
+    const suffix = qs.toString();
+    return this.request(`/api/v1/records${suffix ? `?${suffix}` : ""}`);
+  }
+
+  getMarketRecord(id) {
+    return this.getRecord(id);
+  }
+
+  addToProject(input = {}) {
+    const companyIds = cleanCsvList(input.companyIds ?? input.company_ids);
+    const bbls = cleanCsvList(input.bbls);
+    const propertyKeys = cleanCsvList(input.propertyKeys ?? input.property_keys);
+    const people = Array.isArray(input.people) ? input.people : undefined;
+    const projectId = input.projectId ?? input.project_id;
+    const projectName = input.projectName ?? input.project_name ?? input.project;
+    const hasNonCompany = Boolean(bbls?.length || propertyKeys?.length || people?.length);
+    if (!projectId && !hasNonCompany && companyIds?.length) {
+      return this.saveList({
+        companyIds,
+        ...(projectName ? { projectName } : {}),
+        ...(typeof input.watch === "boolean" ? { watch: input.watch } : {}),
+      });
+    }
+    const targetProject = projectId ? String(projectId).trim() : (bbls?.length ? "saved_buildings" : "unsorted");
+    return this.request(`/api/v1/projects/${encodeURIComponent(targetProject)}/records`, {
+      method: "POST",
+      body: {
+        ...(companyIds?.length ? { company_ids: companyIds } : {}),
+        ...(bbls?.length ? { bbls } : {}),
+        ...(propertyKeys?.length ? { property_keys: propertyKeys } : {}),
+        ...(people?.length ? { people } : {}),
+        ...(projectName ? { project_name: String(projectName) } : {}),
+        ...(typeof input.watch === "boolean" ? { watch: input.watch } : {}),
+      },
+    });
+  }
+
+  saveProjectSearch(projectIdOrInput, patch = {}) {
+    if (projectIdOrInput && typeof projectIdOrInput === "object") {
+      const { projectId, project_id, ...rest } = projectIdOrInput;
+      return this.projectSource(projectId ?? project_id, rest);
+    }
+    return this.projectSource(projectIdOrInput, patch);
+  }
+
+  getAnnotations(params = {}) {
+    return this.listAnnotations(params);
+  }
+
+  listCompanyFlags(params = {}) {
+    return this.flags.list(params);
+  }
+
+  flagCompanyFact(input = {}) {
+    return this.flags.create(input);
+  }
+
+  listWatchWebhooks(params = {}) {
+    return this.webhooks.list(params);
+  }
+
+  createWatchWebhook(input = {}) {
+    return this.webhooks.create(input);
+  }
+
+  toggleWatchWebhook(input = {}) {
+    return this.webhooks.update(input);
+  }
+
+  testWatchWebhook(webhookIdOrInput) {
+    return this.webhooks.test(webhookIdOrInput);
+  }
+
+  deleteWatchWebhook(webhookIdOrInput) {
+    return this.webhooks.delete(webhookIdOrInput);
+  }
+
+  listBlocklist(params = {}) {
+    return this.blocklist.list(params);
+  }
+
+  addBlocklist(entriesOrInput, options = {}) {
+    return this.blocklist.add(entriesOrInput, options);
+  }
+
+  removeBlocklist(input = {}) {
+    return this.blocklist.remove(input);
+  }
+
+  setRecordStage(input = {}) {
+    const runId = input.runId ?? input.run_id;
+    const projectId = input.projectId ?? input.project_id;
+    const companyId = input.companyId ?? input.company_id;
+    const hasFollowUp = Object.prototype.hasOwnProperty.call(input, "followUpOn") || Object.prototype.hasOwnProperty.call(input, "follow_up_on");
+    const followUpOn = Object.prototype.hasOwnProperty.call(input, "followUpOn") ? input.followUpOn : input.follow_up_on;
+    const followUpReason = input.followUpReason ?? input.follow_up_reason;
+    const idempotencyKey = input.idempotencyKey ?? input.idempotency_key ?? input.externalId ?? input.external_id;
+    const occurredAt = input.occurredAt ?? input.occurred_at;
+    return this.request("/api/v1/outcomes", {
+      method: "POST",
+      body: {
+        ...(runId ? { run_id: String(runId) } : {}),
+        ...(projectId ? { project_id: String(projectId) } : {}),
+        ...(companyId ? { company_id: String(companyId) } : {}),
+        ...(input.record ? { record: String(input.record) } : {}),
+        ...(input.stage ? { stage: String(input.stage) } : {}),
+        ...(input.reason ? { reason: String(input.reason) } : {}),
+        ...(input.note ? { note: String(input.note) } : {}),
+        ...(occurredAt ? { occurred_at: String(occurredAt) } : {}),
+        ...(hasFollowUp ? { follow_up_on: followUpOn === null ? null : String(followUpOn) } : {}),
+        ...(followUpReason ? { follow_up_reason: String(followUpReason) } : {}),
+        ...(idempotencyKey ? { idempotency_key: String(idempotencyKey) } : {}),
+      },
+      ...(idempotencyKey ? { headers: { "Idempotency-Key": String(idempotencyKey) } } : {}),
+    });
+  }
+
+  listOutcomes(params = {}) {
+    const qs = new URLSearchParams();
+    const runId = params.runId ?? params.run_id;
+    const projectId = params.projectId ?? params.project_id;
+    if (runId) qs.set("run_id", String(runId));
+    if (projectId) qs.set("project_id", String(projectId));
+    return this.request(`/api/v1/outcomes${qs.toString() ? `?${qs.toString()}` : ""}`);
+  }
+
+  logTouch(input = {}) {
+    if (!input.record || typeof input.record !== "string" || !input.record.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "record is required." });
+    }
+    if (!input.how || typeof input.how !== "string" || !input.how.trim()) {
+      throw new DealportError({ status: 400, code: "bad_request", message: "how is required." });
+    }
+    const idempotencyKey = input.idempotencyKey ?? input.idempotency_key;
+    return this.request("/api/v1/touches", {
+      method: "POST",
+      body: {
+        record: input.record.trim(),
+        how: input.how.trim(),
+        ...(input.direction ? { direction: String(input.direction) } : {}),
+        ...(input.said ? { said: String(input.said) } : {}),
+        ...(input.person ? { person: String(input.person) } : {}),
+        ...(input.when ? { when: String(input.when) } : {}),
+        ...(idempotencyKey ? { idempotency_key: String(idempotencyKey) } : {}),
+      },
+      ...(idempotencyKey ? { headers: { "Idempotency-Key": String(idempotencyKey) } } : {}),
+    });
+  }
+
+  correctRecordFact(input = {}) {
+    const withdrawId = input.withdrawCorrectionId ?? input.withdraw_correction_id;
+    const companyId = input.companyId ?? input.company_id;
+    const personName = input.personName ?? input.person_name;
+    const personPage = input.personPage ?? input.person_page;
+    const wrongValue = input.wrongValue ?? input.wrong_value;
+    const rightValue = input.rightValue ?? input.right_value;
+    const rightRole = input.rightRole ?? input.right_role;
+    const lookAgain = input.lookAgain ?? input.look_again;
+    return this.request("/api/v1/corrections", {
+      method: "POST",
+      body: {
+        ...(withdrawId ? { withdraw_correction_id: String(withdrawId) } : {}),
+        ...(companyId ? { company_id: String(companyId) } : {}),
+        ...(input.bbl ? { bbl: String(input.bbl) } : {}),
+        ...(personName ? { person_name: String(personName) } : {}),
+        ...(personPage ? { person_page: String(personPage) } : {}),
+        ...(input.fact ? { fact: String(input.fact) } : {}),
+        ...(wrongValue ? { wrong_value: String(wrongValue) } : {}),
+        ...(rightValue ? { right_value: String(rightValue) } : {}),
+        ...(rightRole ? { right_role: String(rightRole) } : {}),
+        ...(input.how ? { how: String(input.how) } : {}),
+        ...(input.note ? { note: String(input.note) } : {}),
+        ...(typeof lookAgain === "boolean" ? { look_again: lookAgain } : {}),
+      },
+    });
+  }
+
+  listCorrections(params = {}) {
+    const qs = new URLSearchParams();
+    const companyId = params.companyId ?? params.company_id;
+    const personName = params.personName ?? params.person_name;
+    const personPage = params.personPage ?? params.person_page;
+    if (companyId) qs.set("company_id", String(companyId));
+    if (personName) qs.set("person_name", String(personName));
+    if (personPage) qs.set("person_page", String(personPage));
+    return this.request(`/api/v1/corrections${qs.toString() ? `?${qs.toString()}` : ""}`);
+  }
+
+  averyStatus() {
+    return this.avery.status();
+  }
+
+  averyReachOut(input = {}) {
+    return this.avery.reachOut(input);
+  }
+
+  averyAcceptIntro(conversationIdOrInput) {
+    return this.avery.acceptIntro(conversationIdOrInput);
   }
 }
 

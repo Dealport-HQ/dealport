@@ -1,4 +1,4 @@
-export declare const VERSION = "0.1.6";
+export declare const VERSION = "0.1.7";
 export declare const DEFAULT_BASE_URL = "https://app.dealport.com";
 export declare const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export declare const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -17,6 +17,28 @@ export type FactFlagType =
   | "capability_or_size_mismatch"
   | "other";
 export type AveryOutreachIntent = "acquisition" | "commercial" | "supplier";
+export type MarketRecordType =
+  | "company_record"
+  | "filing"
+  | "manifest"
+  | "contract"
+  | "tax_document"
+  | "permit"
+  | "company_document";
+export type PipelineStage =
+  | "contacted"
+  | "no_answer"
+  | "replied"
+  | "meeting"
+  | "nda"
+  | "cim"
+  | "ioi"
+  | "loi"
+  | "closed_won"
+  | "dead";
+export type TouchChannel = "call" | "email" | "text" | "letter" | "meeting" | "note";
+
+export declare const MARKET_RECORD_TYPES: readonly MarketRecordType[];
 
 export interface DealportErrorInit {
   status: number;
@@ -54,6 +76,170 @@ export declare function writeStoredCredentials(
 export declare function clearStoredCredentials(options?: CredentialsOptions): boolean;
 export declare function resolveApiKey(options?: CredentialsOptions): string;
 export declare function normalizeCompanyFilters(filters?: CompanySearchFilters): Record<string, unknown>;
+export declare function normalizeMarketRecordFilters(filters?: MarketRecordSearchFilters): Record<string, unknown>;
+
+export interface MarketRecordSearchFilters {
+  recordType?: MarketRecordType;
+  record_type?: MarketRecordType;
+  type?: MarketRecordType;
+  subtype?: string;
+  sourceId?: string;
+  source_id?: string;
+  source?: string;
+  q?: string;
+  state?: string;
+  city?: string;
+  zip?: string;
+  companyId?: string;
+  company_id?: string;
+  ein?: string;
+  naics?: string;
+  minAmountUsd?: number | string;
+  min_amount_usd?: number | string;
+  minAmount?: number | string;
+  min_amount?: number | string;
+  maxAmountUsd?: number | string;
+  max_amount_usd?: number | string;
+  maxAmount?: number | string;
+  max_amount?: number | string;
+  filedAfter?: string;
+  filed_after?: string;
+  filedSince?: string;
+  filed_since?: string;
+  filedBefore?: string;
+  filed_before?: string;
+  filedUntil?: string;
+  filed_until?: string;
+  hasPrincipal?: boolean;
+  has_principal?: boolean;
+  limit?: number;
+  offset?: number;
+  cursor?: string | number;
+}
+
+export interface MarketRecord {
+  id: string;
+  kind: "market_record";
+  record_type: MarketRecordType;
+  subtype: string;
+  source_id: string;
+  external_id: string;
+  company_id: string | null;
+  name: string;
+  entity_name: string;
+  counterparty_name: string | null;
+  principal_name: string | null;
+  principal_role: string | null;
+  ein: string | null;
+  uei: string | null;
+  cik: string | null;
+  domain: string | null;
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+  naics_code: string | null;
+  amount_usd: number | null;
+  secondary_amount_usd: number | null;
+  quantity: number | null;
+  quantity_unit: string | null;
+  filed_on: string | null;
+  effective_on: string | null;
+  expires_on: string | null;
+  title: string;
+  summary: string | null;
+  source_url: string;
+  document_url: string | null;
+  details: Record<string, unknown>;
+  updated_at: string;
+  record_url?: string;
+}
+
+export interface PreviewMarketRecordsResponse {
+  total_matching?: number;
+  matching_count?: number;
+  by_record_type?: Record<string, number>;
+  sample: Array<Record<string, unknown>>;
+  cost_usd: number;
+  remaining_balance_usd: number | null;
+  board_url?: string;
+}
+
+export interface SearchMarketRecordsResponse {
+  data: MarketRecord[];
+  next_cursor: string | null;
+  cost_usd: number;
+  remaining_balance_usd: number;
+}
+
+export interface AddToProjectInput {
+  companyIds?: string | string[];
+  company_ids?: string | string[];
+  bbls?: string | string[];
+  propertyKeys?: string | string[];
+  property_keys?: string | string[];
+  people?: Array<Record<string, unknown>>;
+  projectId?: string;
+  project_id?: string;
+  projectName?: string;
+  project_name?: string;
+  watch?: boolean;
+}
+
+export interface SetRecordStageInput {
+  runId?: string;
+  run_id?: string;
+  projectId?: string;
+  project_id?: string;
+  companyId?: string;
+  company_id?: string;
+  record?: string;
+  stage?: PipelineStage;
+  reason?: "not_selling" | "price" | "timing" | "wrong_fit" | "unreachable" | "other";
+  note?: string;
+  occurredAt?: string;
+  occurred_at?: string;
+  followUpOn?: string | null;
+  follow_up_on?: string | null;
+  followUpReason?: string;
+  follow_up_reason?: string;
+  idempotencyKey?: string;
+  idempotency_key?: string;
+}
+
+export interface LogTouchInput {
+  record: string;
+  how: TouchChannel;
+  direction?: "out" | "in";
+  said?: string;
+  person?: string;
+  when?: string;
+  idempotencyKey?: string;
+  idempotency_key?: string;
+}
+
+export interface CorrectRecordFactInput {
+  withdrawCorrectionId?: string;
+  withdraw_correction_id?: string;
+  companyId?: string;
+  company_id?: string;
+  bbl?: string;
+  personName?: string;
+  person_name?: string;
+  personPage?: string;
+  person_page?: string;
+  fact?: "owner" | "owner_phone" | "owner_email" | "phone";
+  wrongValue?: string;
+  wrong_value?: string;
+  rightValue?: string;
+  right_value?: string;
+  rightRole?: string;
+  right_role?: string;
+  how?: string;
+  note?: string;
+  lookAgain?: boolean;
+  look_again?: boolean;
+}
 
 export interface DealportClientOptions {
   apiKey?: string;
@@ -640,6 +826,7 @@ export interface ProjectsResource {
     params?: { show?: "qualified" | "review" | "all"; limit?: number; offset?: number },
   ): Promise<{ data: Record<string, unknown> }>;
   create(input: string | CreateProjectInput): Promise<{ data: Record<string, unknown> }>;
+  addRecords(projectId: string, input?: AddToProjectInput): Promise<Record<string, unknown>>;
   source(projectId: string, patch?: ProjectSourcePatch): Promise<{ data: Record<string, unknown> }>;
   getSource(projectId: string): Promise<{ data: Record<string, unknown> }>;
   updateSource(projectId: string, patch: ProjectSourcePatch): Promise<{ data: Record<string, unknown> }>;
@@ -845,6 +1032,60 @@ export declare class Dealport {
     projectId?: string;
     project_id?: string;
   }): Promise<{ data: Record<string, unknown> }>;
+  accountBalance(): Promise<{ data: BalanceData }>;
+  previewMarketRecords(filters?: MarketRecordSearchFilters): Promise<PreviewMarketRecordsResponse>;
+  searchMarketRecords(filters?: MarketRecordSearchFilters): Promise<SearchMarketRecordsResponse>;
+  getMarketRecord(id: string): Promise<GetRecordResponse>;
+  addToProject(input: AddToProjectInput): Promise<Record<string, unknown>>;
+  saveProjectSearch(
+    projectIdOrInput: string | ({ projectId?: string; project_id?: string } & ProjectSourcePatch),
+    patch?: ProjectSourcePatch,
+  ): Promise<{ data: Record<string, unknown> }>;
+  getAnnotations(params?: {
+    companyIds?: string | string[];
+    company_ids?: string | string[];
+    verdict?: AnnotationVerdict;
+    minScore?: number;
+    min_score?: number;
+    limit?: number;
+  }): Promise<{ data: Record<string, unknown> }>;
+  listCompanyFlags(params?: Parameters<FlagsResource["list"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  flagCompanyFact(input: Parameters<FlagsResource["create"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  listWatchWebhooks(params?: Parameters<WebhooksResource["list"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  createWatchWebhook(input: Parameters<WebhooksResource["create"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  toggleWatchWebhook(input: Parameters<WebhooksResource["update"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  testWatchWebhook(webhookIdOrInput: Parameters<WebhooksResource["test"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  deleteWatchWebhook(
+    webhookIdOrInput: Parameters<WebhooksResource["delete"]>[0],
+  ): Promise<{ data: Record<string, unknown> }>;
+  listBlocklist(params?: Parameters<BlocklistResource["list"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  addBlocklist(
+    entriesOrInput: Parameters<BlocklistResource["add"]>[0],
+    options?: Parameters<BlocklistResource["add"]>[1],
+  ): Promise<{ data: Record<string, unknown> }>;
+  removeBlocklist(input: Parameters<BlocklistResource["remove"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  setRecordStage(input: SetRecordStageInput): Promise<Record<string, unknown>>;
+  listOutcomes(params?: {
+    runId?: string;
+    run_id?: string;
+    projectId?: string;
+    project_id?: string;
+  }): Promise<Record<string, unknown>>;
+  logTouch(input: LogTouchInput): Promise<{ data: Record<string, unknown> }>;
+  correctRecordFact(input: CorrectRecordFactInput): Promise<{ data: Record<string, unknown> }>;
+  listCorrections(params?: {
+    companyId?: string;
+    company_id?: string;
+    personName?: string;
+    person_name?: string;
+    personPage?: string;
+    person_page?: string;
+  }): Promise<{ data: Record<string, unknown> }>;
+  averyStatus(): Promise<{ data: Record<string, unknown> }>;
+  averyReachOut(input: Parameters<AveryResource["reachOut"]>[0]): Promise<{ data: Record<string, unknown> }>;
+  averyAcceptIntro(
+    conversationIdOrInput: Parameters<AveryResource["acceptIntro"]>[0],
+  ): Promise<{ data: Record<string, unknown> }>;
 }
 
 export {

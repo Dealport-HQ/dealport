@@ -119,7 +119,8 @@ Discovery, Records & Matching:
   search [filters] [--limit N]             Search 28M+ US private companies ($0.01/record, 30d free repeat)
   buildings --borough <MN|BK|QN|BX|SI>     Search commercial & multifamily properties ($0.01/record)
   property <address> [--permits]           50-state US parcel & deed owner lookup ($0.03/parcel, 30d free repeat)
-  record <id_or_bbl> [--evidence]          Open a cited company or building Record ($0.01, 30d free repeat)
+  record <id_or_bbl> [--evidence]          Open a cited company, building, or rec_* market Record ($0.01, 30d free repeat)
+  records [--type filing|manifest|...]     Search or --preview lower-middle-market filings, manifests, contracts & tax ($0.00 preview / $0.01 record)
   pages <id_or_domain...> [--paths /,...]  Read clean SMB website Markdown ($0.00 cached / $0.01 live)
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
@@ -1007,6 +1008,82 @@ export async function runCli(argv, options = {}) {
           : []),
         `Cost: $${Number(recRes.cost_usd ?? 0).toFixed(2)} · Balance: $${Number(recRes.remaining_balance_usd ?? 0).toFixed(2)}`,
         ...(recRes.record_url ? [`Record: ${recRes.record_url}`] : []),
+      ];
+      io.stdout(lines.join("\n"));
+      return 0;
+    }
+
+    if (cmd === "records") {
+      const filters = {
+        record_type:
+          typeof flags.type === "string"
+            ? flags.type
+            : typeof flags["record-type"] === "string"
+              ? flags["record-type"]
+              : typeof flags.family === "string"
+                ? flags.family
+                : undefined,
+        subtype: typeof flags.subtype === "string" ? flags.subtype : undefined,
+        source_id: typeof flags.source === "string" ? flags.source : (typeof flags["source-id"] === "string" ? flags["source-id"] : undefined),
+        state: typeof flags.state === "string" ? flags.state : undefined,
+        city: typeof flags.city === "string" ? flags.city : undefined,
+        zip: typeof flags.zip === "string" ? flags.zip : undefined,
+        q: typeof flags.q === "string" ? flags.q : positional[1],
+        ein: typeof flags.ein === "string" ? flags.ein : undefined,
+        naics: typeof flags.naics === "string" ? flags.naics : undefined,
+        company_id:
+          typeof flags["company-id"] === "string"
+            ? flags["company-id"]
+            : typeof flags.company === "string"
+              ? flags.company
+              : undefined,
+        min_amount: typeof flags["min-amount"] === "string" ? flags["min-amount"] : undefined,
+        max_amount: typeof flags["max-amount"] === "string" ? flags["max-amount"] : undefined,
+        filed_after:
+          typeof flags["filed-since"] === "string"
+            ? flags["filed-since"]
+            : typeof flags["filed-after"] === "string"
+              ? flags["filed-after"]
+              : undefined,
+        filed_before:
+          typeof flags["filed-until"] === "string"
+            ? flags["filed-until"]
+            : typeof flags["filed-before"] === "string"
+              ? flags["filed-before"]
+              : undefined,
+        has_principal: Boolean(flags["has-principal"]),
+        limit: typeof flags.limit === "string" ? flags.limit : undefined,
+        offset: typeof flags.offset === "string" ? flags.offset : undefined,
+        cursor: typeof flags.cursor === "string" ? flags.cursor : undefined,
+      };
+      if (flags.preview) {
+        const res = await client.previewMarketRecords(filters);
+        if (asJson) {
+          io.stdout(JSON.stringify(res, null, 2));
+          return 0;
+        }
+        const d = res.data ?? res;
+        io.stdout(
+          `Matching market records: ${String(d.total_matching ?? d.matching_count ?? 0)}` +
+            ` · Cost: $0.00 · Balance: $${Number(res.remaining_balance_usd ?? d.remaining_balance_usd ?? 0).toFixed(2)}` +
+            (res.board_url || d.board_url ? `\nDatasets: ${String(res.board_url ?? d.board_url)}` : ""),
+        );
+        return 0;
+      }
+      const res = await client.searchMarketRecords(filters);
+      if (asJson) {
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      const rows = Array.isArray(res.data) ? res.data : [];
+      const lines = [
+        `Market records returned: ${rows.length}${res.next_cursor ? ` (next --cursor ${res.next_cursor})` : ""}` +
+          ` · Cost: $${Number(res.cost_usd ?? 0).toFixed(2)} · Balance: $${Number(res.remaining_balance_usd ?? 0).toFixed(2)}`,
+        ...rows.map(
+          (r) =>
+            `  - ${r.id} [${r.record_type}/${r.subtype ?? ""}] ${r.entity_name ?? r.name ?? ""}${r.state ? ` (${r.state})` : ""}` +
+            (r.amount_usd != null ? ` · $${Number(r.amount_usd).toLocaleString("en-US")}` : ""),
+        ),
       ];
       io.stdout(lines.join("\n"));
       return 0;
@@ -1965,6 +2042,32 @@ export async function runCli(argv, options = {}) {
           return 1;
         }
         const res = await client.webhooks.test(webhookId);
+        io.stdout(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      if (sub === "toggle" || sub === "update") {
+        const webhookId =
+          typeof flags.id === "string"
+            ? flags.id
+            : typeof flags["webhook-id"] === "string"
+              ? flags["webhook-id"]
+              : positional[2];
+        if (!webhookId) {
+          io.stderr('Usage: dealport webhooks toggle --id <webhook_id> [--active true|false] [--name "..."]');
+          return 1;
+        }
+        const activeVal =
+          flags.active === "true" || flags.active === true
+            ? true
+            : flags.active === "false" || flags.active === false
+              ? false
+              : undefined;
+        const res = await client.webhooks.update({
+          webhookId,
+          ...(activeVal !== undefined ? { active: activeVal } : {}),
+          ...(typeof flags.name === "string" ? { name: flags.name } : {}),
+          ...(typeof flags["project-id"] === "string" ? { projectId: flags["project-id"] === "null" ? null : flags["project-id"] } : {}),
+        });
         io.stdout(JSON.stringify(res, null, 2));
         return 0;
       }

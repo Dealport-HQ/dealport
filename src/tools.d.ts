@@ -21,6 +21,9 @@ export interface DealportToolSpec {
   readonly name: string;
   readonly paid: boolean;
   readonly averyMutation: boolean;
+  readonly readOnlyHint: boolean;
+  readonly destructiveHint: boolean;
+  readonly openWorldHint: boolean;
   readonly description: string;
   readonly parameters: ToolJsonSchema;
 }

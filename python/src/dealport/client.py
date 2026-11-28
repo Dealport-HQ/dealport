@@ -16,7 +16,7 @@ from typing import Any, Callable, Mapping, Sequence
 DEFAULT_BASE_URL = "https://app.dealport.com"
 MCP_SERVER_URL = "https://app.dealport.com/api/mcp"
 LLMS_TXT_URL = "https://app.dealport.com/llms.txt"
-SDK_VERSION = "0.1.6"
+SDK_VERSION = "0.1.7"
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 _UNSET = object()
@@ -303,6 +303,132 @@ def _filters_to_query_string(normalized: Mapping[str, Any]) -> str:
     return urllib.parse.urlencode(pairs)
 
 
+MARKET_RECORD_TYPES: tuple[str, ...] = (
+    "company_record",
+    "filing",
+    "manifest",
+    "contract",
+    "tax_document",
+    "permit",
+    "company_document",
+)
+
+
+def normalize_market_record_filters(filters: Mapping[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    if isinstance(filters, Mapping):
+        merged.update(filters)
+    merged.update(kwargs)
+
+    out: dict[str, Any] = {}
+    raw_type = (
+        merged.get("record_type")
+        or merged.get("recordType")
+        or merged.get("type")
+        or merged.get("family")
+    )
+    if isinstance(raw_type, str) and raw_type.strip():
+        out["record_type"] = raw_type.strip().lower()
+
+    subtype = merged.get("subtype")
+    if isinstance(subtype, str) and subtype.strip():
+        out["subtype"] = subtype.strip()
+
+    source_id = merged.get("source_id") or merged.get("sourceId") or merged.get("source")
+    if isinstance(source_id, str) and source_id.strip():
+        out["source_id"] = source_id.strip()
+
+    q = merged.get("q")
+    if isinstance(q, str) and q.strip():
+        out["q"] = q.strip()
+
+    state = merged.get("state")
+    if isinstance(state, str) and state.strip():
+        out["state"] = state.strip().upper()
+
+    city = merged.get("city")
+    if isinstance(city, str) and city.strip():
+        out["city"] = city.strip()
+
+    zip_code = merged.get("zip")
+    if isinstance(zip_code, str) and zip_code.strip():
+        out["zip"] = zip_code.strip()
+
+    company_id = merged.get("company_id") or merged.get("companyId") or merged.get("company")
+    if isinstance(company_id, str) and company_id.strip():
+        out["company_id"] = company_id.strip()
+
+    ein = merged.get("ein")
+    if isinstance(ein, str) and ein.strip():
+        digits = re.sub(r"\D+", "", ein)
+        if digits:
+            out["ein"] = digits
+
+    naics = merged.get("naics")
+    if isinstance(naics, str) and naics.strip():
+        out["naics"] = naics.strip()
+
+    min_amt = next(
+        (merged[k] for k in ("min_amount_usd", "minAmountUsd", "min_amount", "minAmount") if k in merged and merged[k] not in (None, "")),
+        None,
+    )
+    if min_amt is not None:
+        out["min_amount"] = min_amt if isinstance(min_amt, (int, float)) and not isinstance(min_amt, bool) else str(min_amt).strip()
+
+    max_amt = next(
+        (merged[k] for k in ("max_amount_usd", "maxAmountUsd", "max_amount", "maxAmount") if k in merged and merged[k] not in (None, "")),
+        None,
+    )
+    if max_amt is not None:
+        out["max_amount"] = max_amt if isinstance(max_amt, (int, float)) and not isinstance(max_amt, bool) else str(max_amt).strip()
+
+    filed_after = (
+        merged.get("filed_after")
+        or merged.get("filedAfter")
+        or merged.get("filed_since")
+        or merged.get("filedSince")
+    )
+    if isinstance(filed_after, str) and filed_after.strip():
+        out["filed_after"] = filed_after.strip()
+
+    filed_before = (
+        merged.get("filed_before")
+        or merged.get("filedBefore")
+        or merged.get("filed_until")
+        or merged.get("filedUntil")
+    )
+    if isinstance(filed_before, str) and filed_before.strip():
+        out["filed_before"] = filed_before.strip()
+
+    if merged.get("has_principal") is True or merged.get("hasPrincipal") is True:
+        out["has_principal"] = True
+
+    for num_key in ("limit", "offset"):
+        val = merged.get(num_key)
+        if val not in (None, "") and not isinstance(val, bool):
+            out[num_key] = val if isinstance(val, int) else str(val).strip()
+
+    cursor = merged.get("cursor")
+    if cursor is not None and str(cursor).strip():
+        out["cursor"] = str(cursor).strip()
+
+    return out
+
+
+def _market_filters_to_query_string(normalized: Mapping[str, Any], *, preview: bool = False) -> str:
+    pairs: list[tuple[str, str]] = []
+    if preview:
+        pairs.append(("preview", "1"))
+    for key, value in normalized.items():
+        if value in (None, ""):
+            continue
+        if value is True:
+            pairs.append((key, "1"))
+        else:
+            pairs.append((key, str(value)))
+    return urllib.parse.urlencode(pairs)
+
+
 class _PlaybooksNamespace:
     def __init__(self, client: Dealport) -> None:
         self._client = client
@@ -336,6 +462,9 @@ class _ProjectsNamespace:
 
     def create(self, name: str, **kwargs: Any) -> dict[str, Any]:
         return self._client.create_project(name, **kwargs)
+
+    def add_records(self, project_id: str, **kwargs: Any) -> dict[str, Any]:
+        return self._client.add_to_project(project_id=project_id, **kwargs)
 
     def source(self, project_id: str, **kwargs: Any) -> dict[str, Any]:
         return self._client.project_source(project_id, **kwargs)
@@ -535,10 +664,11 @@ class Dealport:
 
         return self.request(f"/api/v1/buildings?{urllib.parse.urlencode(query)}")
 
-    def get_record(self, record_id: str) -> dict[str, Any]:
-        if not isinstance(record_id, str) or not record_id.strip():
-            raise DealportError(status=400, code="bad_request", message="record_id is required.")
-        encoded = urllib.parse.quote(record_id.strip(), safe="")
+    def get_record(self, id: str | None = None, *, record_id: str | None = None) -> dict[str, Any]:  # noqa: A002
+        target = id if isinstance(id, str) and id.strip() else record_id
+        if not isinstance(target, str) or not target.strip():
+            raise DealportError(status=400, code="bad_request", message="id is required.")
+        encoded = urllib.parse.quote(target.strip(), safe="")
         return self.request(f"/api/v1/records/{encoded}")
 
     def get_record_evidence(self, record_id: str) -> dict[str, Any]:
@@ -1584,3 +1714,325 @@ class Dealport:
             method="POST",
             body={"action": "accept_intro", "conversation_id": conversation_id.strip()},
         )
+
+    def account_balance(self) -> dict[str, Any]:
+        return self.balance()
+
+    def preview_market_records(self, filters: Mapping[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        normalized = normalize_market_record_filters(filters, **kwargs)
+        normalized.pop("cursor", None)
+        normalized.pop("offset", None)
+        qs = _market_filters_to_query_string(normalized, preview=True)
+        return self.request(f"/api/v1/records?{qs}")
+
+    def search_market_records(self, filters: Mapping[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        normalized = normalize_market_record_filters(filters, **kwargs)
+        qs = _market_filters_to_query_string(normalized, preview=False)
+        return self.request(f"/api/v1/records{f'?{qs}' if qs else ''}")
+
+    def get_market_record(self, record_id: str) -> dict[str, Any]:
+        return self.get_record(record_id)
+
+    def add_to_project(
+        self,
+        *,
+        company_ids: str | Sequence[str] | None = None,
+        bbls: str | Sequence[str] | None = None,
+        property_keys: str | Sequence[str] | None = None,
+        people: Sequence[Mapping[str, Any]] | None = None,
+        project_id: str | None = None,
+        project_name: str | None = None,
+        watch: bool | None = None,
+    ) -> dict[str, Any]:
+        c_ids = _clean_csv_list(company_ids)
+        b_ids = _clean_csv_list(bbls)
+        p_keys = _clean_csv_list(property_keys)
+        p_list = [dict(p) for p in people] if people else None
+        has_non_company = bool(b_ids or p_keys or p_list)
+        if not project_id and not has_non_company and c_ids:
+            save_body: dict[str, Any] = {"companyIds": c_ids}
+            if project_name:
+                save_body["projectName"] = str(project_name)
+            if isinstance(watch, bool):
+                save_body["watch"] = watch
+            return self.request("/api/v1/lists/save", method="POST", body=save_body)
+
+        target_project = project_id.strip() if isinstance(project_id, str) and project_id.strip() else ("saved_buildings" if b_ids else "unsorted")
+        encoded = urllib.parse.quote(target_project, safe="")
+        body: dict[str, Any] = {}
+        if c_ids:
+            body["company_ids"] = c_ids
+        if b_ids:
+            body["bbls"] = b_ids
+        if p_keys:
+            body["property_keys"] = p_keys
+        if p_list:
+            body["people"] = p_list
+        if project_name:
+            body["project_name"] = str(project_name)
+        if isinstance(watch, bool):
+            body["watch"] = watch
+        return self.request(f"/api/v1/projects/{encoded}/records", method="POST", body=body)
+
+    def save_project_search(
+        self,
+        project_id: str,
+        *,
+        solution_version_id: str | None = None,
+        company_search: Mapping[str, Any] | None = None,
+        property_search: Mapping[str, Any] | None = None,
+        enabled: bool | None = None,
+        weekly_quota: int | None = None,
+        cadence: str | None = None,
+        monday_of_month: int | None = None,
+        recheck: bool | None = None,
+        monthly_budget_usd: float | None | object = _UNSET,
+    ) -> dict[str, Any]:
+        return self.project_source(
+            project_id,
+            solution_version_id=solution_version_id,
+            company_search=company_search,
+            property_search=property_search,
+            enabled=enabled,
+            weekly_quota=weekly_quota,
+            cadence=cadence,
+            monday_of_month=monday_of_month,
+            recheck=recheck,
+            monthly_budget_usd=monthly_budget_usd,
+        )
+
+    def get_annotations(
+        self,
+        *,
+        company_ids: str | Sequence[str] | None = None,
+        verdict: str | None = None,
+        min_score: float | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        return self.list_annotations(company_ids=company_ids, verdict=verdict, min_score=min_score, limit=limit)
+
+    def toggle_watch_webhook(
+        self,
+        webhook_id: str,
+        *,
+        active: bool | None = None,
+        name: str | None = None,
+        project_id: str | None = None,
+        event_types: Sequence[str] | None = None,
+        signal_categories: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        return self.update_watch_webhook(
+            webhook_id,
+            active=active,
+            name=name,
+            project_id=project_id,
+            event_types=event_types,
+            signal_categories=signal_categories,
+        )
+
+    def set_record_stage(
+        self,
+        *,
+        run_id: str | None = None,
+        project_id: str | None = None,
+        company_id: str | None = None,
+        record: str | None = None,
+        stage: str | None = None,
+        reason: str | None = None,
+        note: str | None = None,
+        occurred_at: str | None = None,
+        follow_up_on: str | None | object = _UNSET,
+        follow_up_reason: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if run_id:
+            body["run_id"] = str(run_id)
+        if project_id:
+            body["project_id"] = str(project_id)
+        if company_id:
+            body["company_id"] = str(company_id)
+        if record:
+            body["record"] = str(record)
+        if stage:
+            body["stage"] = str(stage)
+        if reason:
+            body["reason"] = str(reason)
+        if note:
+            body["note"] = str(note)
+        if occurred_at:
+            body["occurred_at"] = str(occurred_at)
+        if follow_up_on is not _UNSET:
+            body["follow_up_on"] = None if follow_up_on is None else str(follow_up_on)
+        if follow_up_reason:
+            body["follow_up_reason"] = str(follow_up_reason)
+        headers: dict[str, str] | None = None
+        if idempotency_key:
+            body["idempotency_key"] = str(idempotency_key)
+            headers = {"Idempotency-Key": str(idempotency_key)}
+        return self.request("/api/v1/outcomes", method="POST", body=body, headers=headers)
+
+    def list_outcomes(
+        self,
+        *,
+        run_id: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        query: list[tuple[str, str]] = []
+        if run_id:
+            query.append(("run_id", str(run_id)))
+        if project_id:
+            query.append(("project_id", str(project_id)))
+        qs = urllib.parse.urlencode(query)
+        return self.request(f"/api/v1/outcomes{f'?{qs}' if qs else ''}")
+
+    def log_touch(
+        self,
+        record: str,
+        how: str,
+        *,
+        direction: str | None = None,
+        said: str | None = None,
+        person: str | None = None,
+        when: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(record, str) or not record.strip():
+            raise DealportError(status=400, code="bad_request", message="record is required.")
+        if not isinstance(how, str) or not how.strip():
+            raise DealportError(status=400, code="bad_request", message="how is required.")
+        body: dict[str, Any] = {"record": record.strip(), "how": how.strip()}
+        if direction:
+            body["direction"] = str(direction)
+        if said:
+            body["said"] = str(said)
+        if person:
+            body["person"] = str(person)
+        if when:
+            body["when"] = str(when)
+        headers: dict[str, str] | None = None
+        if idempotency_key:
+            body["idempotency_key"] = str(idempotency_key)
+            headers = {"Idempotency-Key": str(idempotency_key)}
+        return self.request("/api/v1/touches", method="POST", body=body, headers=headers)
+
+    def correct_record_fact(
+        self,
+        *,
+        withdraw_correction_id: str | None = None,
+        company_id: str | None = None,
+        bbl: str | None = None,
+        person_name: str | None = None,
+        person_page: str | None = None,
+        fact: str | None = None,
+        wrong_value: str | None = None,
+        right_value: str | None = None,
+        right_role: str | None = None,
+        how: str | None = None,
+        note: str | None = None,
+        look_again: bool | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if withdraw_correction_id:
+            body["withdraw_correction_id"] = str(withdraw_correction_id)
+        if company_id:
+            body["company_id"] = str(company_id)
+        if bbl:
+            body["bbl"] = str(bbl)
+        if person_name:
+            body["person_name"] = str(person_name)
+        if person_page:
+            body["person_page"] = str(person_page)
+        if fact:
+            body["fact"] = str(fact)
+        if wrong_value:
+            body["wrong_value"] = str(wrong_value)
+        if right_value:
+            body["right_value"] = str(right_value)
+        if right_role:
+            body["right_role"] = str(right_role)
+        if how:
+            body["how"] = str(how)
+        if note:
+            body["note"] = str(note)
+        if isinstance(look_again, bool):
+            body["look_again"] = look_again
+        return self.request("/api/v1/corrections", method="POST", body=body)
+
+    def list_corrections(
+        self,
+        *,
+        company_id: str | None = None,
+        person_name: str | None = None,
+        person_page: str | None = None,
+    ) -> dict[str, Any]:
+        query: list[tuple[str, str]] = []
+        if company_id:
+            query.append(("company_id", str(company_id)))
+        if person_name:
+            query.append(("person_name", str(person_name)))
+        if person_page:
+            query.append(("person_page", str(person_page)))
+        qs = urllib.parse.urlencode(query)
+        return self.request(f"/api/v1/corrections{f'?{qs}' if qs else ''}")
+
+    def flag_company_fact(
+        self,
+        company_id: str,
+        flag_type: str,
+        summary: str,
+        *,
+        field_name: str | None = None,
+        suggested_fix: str | None = None,
+        source_url: str | None = None,
+        agent_label: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "company_id": company_id,
+            "flag_type": flag_type,
+            "summary": summary,
+        }
+        if field_name:
+            body["field_name"] = str(field_name)
+        if suggested_fix:
+            body["suggested_fix"] = str(suggested_fix)
+        if source_url:
+            body["source_url"] = str(source_url)
+        if agent_label:
+            body["agent_label"] = str(agent_label)
+        return self.request("/api/v1/flags", method="POST", body=body)
+
+    def list_company_flags(
+        self,
+        *,
+        company_id: str | None = None,
+        flag_type: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        query: list[tuple[str, str]] = []
+        if company_id:
+            query.append(("company_id", str(company_id)))
+        if flag_type:
+            query.append(("flag_type", str(flag_type)))
+        if status:
+            query.append(("status", str(status)))
+        if limit is not None:
+            query.append(("limit", str(limit)))
+        qs = urllib.parse.urlencode(query)
+        return self.request(f"/api/v1/flags{f'?{qs}' if qs else ''}")
+
+    def resolve_company_flag(
+        self,
+        flag_id: str,
+        status: str,
+        *,
+        resolution_note: str | None = None,
+        resolved_by: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"flag_id": flag_id, "status": status}
+        if resolution_note:
+            body["resolution_note"] = str(resolution_note)
+        if resolved_by:
+            body["resolved_by"] = str(resolved_by)
+        return self.request("/api/v1/flags", method="PATCH", body=body)

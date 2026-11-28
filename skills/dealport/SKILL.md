@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.6
+version: 0.1.7
 ---
 
 # Dealport: The SMB Knowledge Layer for Agents and Humans
@@ -52,7 +52,7 @@ Searching NYC commercial/multifamily buildings?
 ```bash
 npx dealport buildings --borough BK --min-units 20 --loan-due-by 2027 --json
 ```
-*(MCP equivalents: `search_companies`, `get_record`, `fetch_company_pages`, `match_company_list`, `search_buildings`)*
+*(MCP equivalents: `search_companies`, `preview_market_records`, `search_market_records`, `get_record`, `fetch_company_pages`, `match_company_list`, `search_buildings`; CLI: `npx dealport records --type filing --state TX --preview`)*
 
 Always state whether revenue, headcount, and ownership facts are `filed`, `observed`, or `estimate`.
 

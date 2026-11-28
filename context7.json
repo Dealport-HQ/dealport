@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Dealport",
-  "description": "TypeScript and Python SDK, CLI, MCP connector, and AI tool adapters for Dealport: search and research 28M+ US private companies, commercial buildings, cited public filings, and verified human owners.",
+  "description": "TypeScript and Python SDK, CLI, MCP connector (47 tools), and AI tool adapters for Dealport: search and research 28M+ US private companies, 50-state US property parcels, cited filings/manifests/contracts/tax/permits, and verified human owners.",
   "folders": ["skills", "python", "plugins/dealport-claude"],
   "excludeFolders": ["test", "python/tests", "dsh"],
   "excludeFiles": ["LICENSE"],

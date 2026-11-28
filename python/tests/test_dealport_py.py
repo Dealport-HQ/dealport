@@ -25,6 +25,7 @@ if str(SRC_DIR) not in sys.path:
 
 from dealport import (  # noqa: E402
     MCP_SERVER_URL,
+    TOOL_SPECS,
     Dealport,
     DealportError,
     __version__,
@@ -205,6 +206,73 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                     },
                 )
                 return
+
+            if parsed_url.path == "/api/v1/records" and self.command == "GET":
+                if query.get("preview") == "1":
+                    send_json(
+                        200,
+                        {
+                            "total_matching": 318,
+                            "by_record_type": {"filing": 210, "contract": 108},
+                            "sample": [{"id": "rec_fil_0123456789abcdef01234567", "entity_name": "Buckeye Climate Control LLC"}],
+                            "cost_usd": 0,
+                            "remaining_balance_usd": 4.75,
+                            "board_url": "https://app.dealport.com/data/lmm_filings",
+                        },
+                    )
+                    return
+                send_json(
+                    200,
+                    {
+                        "data": [
+                            {
+                                "id": "rec_fil_0123456789abcdef01234567",
+                                "kind": "market_record",
+                                "record_type": query.get("record_type", "filing"),
+                                "subtype": "sec_form_d",
+                                "entity_name": "Buckeye Climate Control LLC",
+                                "state": query.get("state", "OH"),
+                            }
+                        ],
+                        "next_cursor": None,
+                        "cost_usd": 0.01,
+                        "remaining_balance_usd": 4.74,
+                    },
+                )
+                return
+
+            if parsed_url.path == f"/api/v1/projects/{SAMPLE_UUID_2}/records" and self.command == "POST":
+                send_json(200, {"data": {"project_id": SAMPLE_UUID_2, "added_count": 1}, "cost_usd": 0})
+                return
+
+            if parsed_url.path == "/api/v1/outcomes":
+                if self.command == "GET":
+                    send_json(200, {"data": [{"id": "ev_stage_1", "stage": "meeting"}]})
+                    return
+                send_json(200, {"ok": True, "stage": (parsed_body or {}).get("stage", "meeting"), "cost_usd": 0})
+                return
+
+            if parsed_url.path == "/api/v1/touches" and self.command == "POST":
+                send_json(201, {"data": {"touch_id": "tch_1", "logged": True, "cost_usd": 0}})
+                return
+
+            if parsed_url.path == "/api/v1/corrections":
+                if self.command == "GET":
+                    send_json(200, {"data": [], "cost_usd": 0})
+                    return
+                send_json(201, {"data": {"ok": True, "correction_id": "cor_1"}, "cost_usd": 0})
+                return
+
+            if parsed_url.path == "/api/v1/flags":
+                if self.command == "GET":
+                    send_json(200, {"data": {"count": 1, "flags": [{"id": "fl_1", "status": "open"}]}})
+                    return
+                if self.command == "POST":
+                    send_json(200, {"data": {"flag": {"id": "fl_2", "status": "open"}}})
+                    return
+                if self.command == "PATCH":
+                    send_json(200, {"data": {"ok": True, "status": (parsed_body or {}).get("status")}})
+                    return
 
             if parsed_url.path == f"/api/v1/records/{SAMPLE_UUID_1}/evidence" and self.command == "GET":
                 send_json(200, {"data": {"evidence": [{"id": "ev_1", "statement": "Active Ohio trade license"}]}})
@@ -546,7 +614,13 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                     send_json(200, {"data": {"webhooks": [{"id": "wh_1", "active": True}]}})
                     return
                 if self.command == "POST":
+                    if (parsed_body or {}).get("action") == "test":
+                        send_json(200, {"data": {"ok": True, "tested": (parsed_body or {}).get("webhook_id")}})
+                        return
                     send_json(201, {"data": {"webhook": {"id": "wh_2", "target_url": parsed_body.get("target_url")}}})
+                    return
+                if self.command == "PATCH":
+                    send_json(200, {"data": {"webhook": {"id": (parsed_body or {}).get("webhook_id"), "active": (parsed_body or {}).get("active", True)}}})
                     return
                 if self.command == "DELETE":
                     send_json(200, {"data": {"deleted": True, "webhook_id": query.get("webhook_id")}})
@@ -610,10 +684,10 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
         base_url = self.api["base_url"]
         dp = Dealport("dp_live_py_sdk", base_url=base_url)
 
-        self.assertEqual(__version__, "0.1.6")
-        self.assertEqual(CLI_VERSION, "0.1.6")
+        self.assertEqual(__version__, "0.1.7")
+        self.assertEqual(CLI_VERSION, "0.1.7")
         self.assertIs(dp.health()["ok"], True)
-        self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.6")
+        self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.7")
         bal = dp.balance()["data"]
         self.assertEqual(bal["available_usd"], 4.75)
         self.assertEqual(bal["action_rates_usd"]["owner_hit"], 0.09)
@@ -770,7 +844,7 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
 
         ver_out: list[str] = []
         self.assertEqual(run_cli(["--version"], env={}, stdout=ver_out.append), 0)
-        self.assertEqual(ver_out, ["0.1.6"])
+        self.assertEqual(ver_out, ["0.1.7"])
 
         pb_out: list[str] = []
         self.assertEqual(run_cli(["playbooks", "list"], env=env, stdout=pb_out.append), 0)
@@ -924,14 +998,51 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
         live_owner = find_owner_fn(SAMPLE_UUID_1, person="Martin Kowalski")
         self.assertEqual(live_owner["email"], "mkowalski@buckeyeclimate.example")
 
-        # Verify v0.1.5 tools parity (37 total tools, matching JS SDK)
+        # Verify v0.1.7 47/47 MCP tools parity (matching JS SDK & live MCP server)
         all_with_avery = openai_tools(include_avery_mutations=True)
-        self.assertEqual(len(all_with_avery), 37)
-        self.assertIn("get_record_evidence", oa_names)
+        self.assertEqual(len(TOOL_SPECS), 47)
+        self.assertEqual(len(all_with_avery), 47)
+        js_tools_raw = (SRC_DIR.parents[1] / "src" / "tools.mjs").read_text(encoding="utf-8")
+        import re as _re
+        js_tool_names = sorted(_re.findall(r'^\s*name:\s*"([a-z0-9_]+)"', js_tools_raw, _re.M))
+        py_tool_names = sorted(spec["name"] for spec in TOOL_SPECS)
+        self.assertEqual(py_tool_names, js_tool_names)
+        self.assertEqual(len(py_tool_names), 47)
+
+        self.assertIn("account_balance", oa_names)
+        self.assertIn("preview_market_records", oa_names)
+        self.assertIn("search_market_records", oa_names)
         self.assertIn("lookup_property", oa_names)
         self.assertIn("resolve_llc_owner", oa_names)
         self.assertIn("find_connection", oa_names)
         self.assertIn("scan_followers", oa_names)
+
+        # Legacy aliases remain dispatchable
+        self.assertEqual(dispatch_tool_call(dp, "balance", {})["data"]["available_usd"], 4.75)
+        self.assertEqual(len(dispatch_tool_call(dp, "get_record_evidence", {"record_id": SAMPLE_UUID_1})["data"]["evidence"]), 1)
+
+        mkt_prev = dispatch_tool_call(dp, "preview_market_records", {"record_type": "filing", "state": "OH"})
+        self.assertEqual(mkt_prev["total_matching"], 318)
+        mkt_search = dispatch_tool_call(dp, "search_market_records", {"record_type": "filing", "state": "OH"})
+        self.assertEqual(len(mkt_search["data"]), 1)
+        self.assertEqual(dp.get_market_record("rec_fil_0123456789abcdef01234567")["data"]["id"], "rec_fil_0123456789abcdef01234567")
+        self.assertEqual(dispatch_tool_call(dp, "add_to_project", {"project_id": SAMPLE_UUID_2, "company_ids": [SAMPLE_UUID_1]})["data"]["project_id"], SAMPLE_UUID_2)
+        self.assertEqual(dispatch_tool_call(dp, "save_project_search", {"project_id": SAMPLE_UUID_2, "weekly_quota": 35})["data"]["weekly_quota"], 35)
+        self.assertIs(dispatch_tool_call(dp, "get_annotations", {"verdict": "priority"})["data"]["ok"], True)
+        self.assertIs(dispatch_tool_call(dp, "toggle_watch_webhook", {"webhook_id": "wh_1", "active": True})["data"]["webhook"]["active"], True)
+        self.assertEqual(dispatch_tool_call(dp, "test_watch_webhook", {"webhook_id": "wh_1"})["data"]["tested"], "wh_1")
+        self.assertEqual(dispatch_tool_call(dp, "set_record_stage", {"company_id": SAMPLE_UUID_1, "project_id": SAMPLE_UUID_2, "stage": "meeting"})["stage"], "meeting")
+        self.assertIs(dispatch_tool_call(dp, "log_touch", {"record": SAMPLE_UUID_1, "how": "call", "said": "Spoke"})["data"]["logged"], True)
+        self.assertIs(dispatch_tool_call(dp, "correct_record_fact", {"company_id": SAMPLE_UUID_1, "fact": "owner_phone", "right_value": "+16145550177"})["data"]["ok"], True)
+        self.assertEqual(dispatch_tool_call(dp, "flag_company_fact", {"company_id": SAMPLE_UUID_1, "flag_type": "wrong_contact", "summary": "Updated main line"})["data"]["flag"]["status"], "open")
+        self.assertEqual(dispatch_tool_call(dp, "list_company_flags", {"company_id": SAMPLE_UUID_1})["data"]["count"], 1)
+
+        rec_cli_out: list[str] = []
+        self.assertEqual(
+            run_cli(["records", "--type", "filing", "--state", "OH", "--preview"], env={"DP_API_KEY": "dp_live_tools", "DP_API_URL": self.api["base_url"]}, stdout=rec_cli_out.append),
+            0,
+        )
+        self.assertIn("Matching market records: 318", "\n".join(rec_cli_out))
 
         prop_res = dispatch_tool_call(dp, "lookup_property", {"address": "412 Atlantic Ave", "state": "NY", "include_permits": True})
         self.assertEqual(prop_res["owner_name"], "Atlantic Holdings LLC")

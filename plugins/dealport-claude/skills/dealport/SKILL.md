@@ -16,7 +16,7 @@ New accounts start with a **$5.00 free balance** on pay-as-you-go billing (no su
 | Tool | Purpose | Rate (USD) |
 | --- | --- | --- |
 | `account_balance` | Read available USD balance, monthly spend caps, and action rates | `$0.00` |
-| `preview_companies` | Size any US company buy-box and inspect up to 5 sample companies before spending | `$0.00` |
+| `preview_companies` / `preview_market_records` | Size any US company buy-box or lower-middle-market filings, manifests, contracts, tax returns, and permits before spending | `$0.00` |
 | `match_company_list` | Match up to 250 company names or domains against Dealport Records | `$0.00` (`$0.05`/mo if `watch=true`) |
 | `list_projects` / `project_leads` | Inspect workspace Projects and ranked leads | `$0.00` |
 | `annotate_companies` / `get_annotations` | Save or read `0..100` scores, verdicts (`priority`, `qualified`, `watch`, `pass`), and rationales in a Project | `$0.00` |
@@ -25,7 +25,7 @@ New accounts start with a **$5.00 free balance** on pay-as-you-go billing (no su
 | `list_watch_webhooks` / `create_watch_webhook` / `toggle_watch_webhook` / `test_watch_webhook` / `delete_watch_webhook` | Inspect, create, pause or resume, test, or delete signed HTTPS Project watch webhooks | `$0.00` |
 | `list_blocklist` / `add_blocklist` / `remove_blocklist` | Manage NDA, portfolio, CRM, and passed-deal exclusions | `$0.00` |
 | `list_company_flags` / `flag_company_fact` / `correct_record_fact` / `set_record_stage` / `log_touch` | Manage pipeline stages, activity logs, workspace corrections, and curator fact flags | `$0.00` |
-| `search_companies` / `search_buildings` / `get_record` | Search US private companies or NYC buildings, or open one full cited Record (`UUID` or `BBL`) | `$0.01` / fresh Record |
+| `search_companies` / `search_market_records` / `search_buildings` / `get_record` | Search US private companies, lower-middle-market filings/manifests/contracts/tax/permits, or NYC buildings, or open one full cited Record (`UUID`, `BBL`, or `rec_*`) | `$0.01` / fresh Record |
 | `fetch_company_pages` | Read clean company website Markdown | `$0.00` cached / `$0.01` live |
 | `watch_companies` / `run_project` / `research_building_owners` | Monitor companies monthly in a Project, run Playbook checks (`project_run_status` polls at `$0.00`), or resolve NYC building owners | `$0.05` |
 | `lookup_property` | 50-state US parcel, deed owner, APN, zoning, and valuation lookup (`$0.00` on miss or 30-day repeat) | `$0.03` / parcel |
