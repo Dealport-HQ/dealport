@@ -53,6 +53,7 @@ jobs:
 
       - name: Install Python package and verify CLI entrypoint version lockstep
         run: |
+          python -m pip install --upgrade pip setuptools wheel
           python -m pip install --no-build-isolation --no-deps -e ./python
           pkg_ver="$(python -c "import json; print(json.load(open('package.json'))['version'])")"
           py_ver="$(dealport --version)"
