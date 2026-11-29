@@ -50,7 +50,7 @@ jobs:
             ./mcp-publisher login github-oidc
             ./mcp-publisher publish server.json
           elif [[ -n "${MCP_PRIVATE_KEY:-}" ]]; then
-            ./mcp-publisher login dns --domain dealport.com
+            ./mcp-publisher login dns --domain dealport.com --private-key "${MCP_PRIVATE_KEY}"
             ./mcp-publisher publish server.json
           else
             echo "MCP_REGISTRY_PRIVATE_KEY is not set; skipping DNS publish for ${server_name} after validation."
