@@ -1,7 +1,7 @@
 ---
 name: dealport
 description: Use when the user wants to find, size, research, score, or contact off-market US small and mid-sized businesses (28M+ private companies), commercial buildings, or the human principals behind them; match a CSV of company names or domains; monitor target companies in a Project; or request double-opt-in owner introductions through Avery.
-version: 0.1.7
+version: 0.1.8
 ---
 
 # Dealport: The SMB Knowledge Layer for Agents and Humans
@@ -33,15 +33,15 @@ Always execute sourcing and origination mandates in this order so the user gets 
 ### Step 1: Size the Market Free (`preview`, `$0.00`)
 Start every mandate with a free preview to check the total matching universe and review 5 sample companies with the user before opening paid records:
 ```bash
-npx dealport preview --state OH --naics 238220 --min-employees 15 --independent --json
+npx dealport companies --state OH --naics 238220 --min-employees 15 --independent --exclude-franchises --founded-before 2006 --preview --json
 ```
-*(MCP equivalent: `preview_companies`)*
+*(MCP equivalent: `preview_companies` with `exclude_franchises`, `founded_before`, `signals`, and `signal_days`)*
 
 ### Step 2: Pull Cited `Record`s & Website `pages` (`$0.01`/record, `$0.00` 30-day repeat)
-Fetch candidate companies or buildings and inspect primary filing citations and website Markdown:
+Fetch candidate companies or buildings and inspect primary filing citations, `$0.00` physical facility site screening (`--include-site`), and website Markdown:
 ```bash
-npx dealport search --state OH --naics 238220 --independent --limit 25 --json
-npx dealport record <company_id> --evidence --json
+npx dealport search --state OH --naics 238220 --independent --exclude-franchises --signals hiring_signal,news_signal --signal-days 90 --limit 25 --json
+npx dealport record <company_id> --include-site --evidence --json
 npx dealport pages <company_id_or_domain> --paths /,/about,/services --json
 ```
 Starting from a user's CSV of accounts or territory targets? Match up to 250 rows at `$0.00`:
@@ -52,7 +52,7 @@ Searching NYC commercial/multifamily buildings?
 ```bash
 npx dealport buildings --borough BK --min-units 20 --loan-due-by 2027 --json
 ```
-*(MCP equivalents: `search_companies`, `preview_market_records`, `search_market_records`, `get_record`, `fetch_company_pages`, `match_company_list`, `search_buildings`; CLI: `npx dealport records --type filing --state TX --preview`)*
+*(MCP equivalents: `search_companies`, `preview_market_records`, `search_market_records`, `get_record` with `include_site`, `fetch_company_pages`, `match_company_list`, `search_buildings`; CLI: `npx dealport records --type hiring_signal --state OH --preview`, covering all 9 `record_type` values: `company_record`, `filing`, `manifest`, `contract`, `tax_document`, `permit`, `company_document`, `hiring_signal`, and `news_signal`)*
 
 Always state whether revenue, headcount, and ownership facts are `filed`, `observed`, or `estimate`.
 

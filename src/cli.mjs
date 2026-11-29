@@ -10,6 +10,7 @@ import {
   DEFAULT_BASE_URL,
   getCredentialsPath,
   LLMS_TXT_URL,
+  MARKET_RECORD_TYPES,
   MCP_SERVER_URL,
   normalizeCompanyFilters,
   readStoredCredentials,
@@ -117,10 +118,12 @@ Authentication & Setup:
 Discovery, Records & Matching:
   preview [filters]                        Size a market & view 5 sample companies ($0.00)
   search [filters] [--limit N]             Search 28M+ US private companies ($0.01/record, 30d free repeat)
+  companies [filters] [--preview]          Size (--preview, $0.00) or search ($0.01/record) 28M+ US companies
   buildings --borough <MN|BK|QN|BX|SI>     Search commercial & multifamily properties ($0.01/record)
   property <address> [--permits]           50-state US parcel & deed owner lookup ($0.03/parcel, 30d free repeat)
-  record <id_or_bbl> [--evidence]          Open a cited company, building, or rec_* market Record ($0.01, 30d free repeat)
-  records [--type filing|manifest|...]     Search or --preview lower-middle-market filings, manifests, contracts & tax ($0.00 preview / $0.01 record)
+  record <id_or_bbl> [--include-site]      Open a cited company, building, or rec_* market Record ($0.01; --include-site $0.00; --evidence)
+  records [--type <family>] [--preview]    Search or --preview company_record, filing, manifest, contract, tax_document, permit,
+                                           company_document, hiring_signal & news_signal ($0.00 preview / $0.01 record)
   pages <id_or_domain...> [--paths /,...]  Read clean SMB website Markdown ($0.00 cached / $0.01 live)
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
@@ -143,13 +146,13 @@ Owners, Research, Projects & Avery:
   avery [status | reach-out | accept-intro] Inspect Avery status ($0.00), queue outreach ($0.02/email, up to 150 owners/mo, --yes),
                                            or accept a Warm Yes intro ($25.00, --yes)
 
-Company Filters (for preview & search):
+Company Filters (for preview, search & companies):
   --state <XX>          Two-letter US state (e.g. OH, TX, FL)
   --naics <codes>       Comma-separated 2-to-6 digit NAICS codes (e.g. 238220)
   --markets <spec>      Additional state/county markets (e.g. "PA;MI:Oakland,Wayne")
   --counties <names>    Comma-separated counties within --state
   --cities <names>      Comma-separated cities within --state
-  --q <prefix>          Company name prefix
+  --q, --query <prefix> Company name prefix
   --domain <host>       Company website domain (e.g. acme.com)
   --min-revenue <usd>   Minimum annual revenue (e.g. 2000000)
   --max-revenue <usd>   Maximum annual revenue (e.g. 25000000)
@@ -158,8 +161,8 @@ Company Filters (for preview & search):
   --independent         Privately held independent businesses only
   --exclude-franchises  Exclude franchise brand operators
   --founded-before <yr> Filed formation or officer-registry year <= yr (e.g. 2006)
-  --signals <list>      LMM catalyst signals (hiring_signal, news_signal, exec_hire, sba_loan, gov_contract, ...)
-  --signal-days <days>  Restrict signals to last N days (e.g. 90)
+  --signals <csv>       LMM catalyst signals (hiring_signal, news_signal, exec_hire, active_hiring, sba_loan, ucc_lien, gov_contract, succession_20yr, ...)
+  --signal-days <days>  Lookback window in days for signals (e.g. 90)
   --size-unknown        Keep businesses with unfiled size alongside sized matches
   --filed-revenue       Only primary-filing reported revenue
   --owner-businesses <n> Principal connected to at least N businesses (2..25)
@@ -230,7 +233,14 @@ function parseJsonObjectFlags(flags, keys, label) {
 
 function extractCompanyFiltersFromFlags(flags) {
   return {
-    q: typeof flags.q === "string" ? flags.q : undefined,
+    q:
+      typeof flags.q === "string"
+        ? flags.q
+        : typeof flags.query === "string"
+          ? flags.query
+          : typeof flags["name-starts-with"] === "string"
+            ? flags["name-starts-with"]
+            : undefined,
     state: typeof flags.state === "string" ? flags.state : undefined,
     domain: typeof flags.domain === "string" ? flags.domain : undefined,
     naics: typeof flags.naics === "string" ? flags.naics : undefined,
@@ -240,7 +250,7 @@ function extractCompanyFiltersFromFlags(flags) {
     sells: typeof flags.sells === "string" ? flags.sells : undefined,
     store_words: typeof flags["store-words"] === "string" ? flags["store-words"] : undefined,
     care_types: typeof flags["care-types"] === "string" ? flags["care-types"] : undefined,
-    signals: typeof flags.signals === "string" ? flags.signals : undefined,
+    signals: typeof flags.signals === "string" ? flags.signals : typeof flags.signal === "string" ? flags.signal : undefined,
     order: typeof flags.order === "string" ? flags.order : undefined,
     min_revenue: typeof flags["min-revenue"] === "string" ? flags["min-revenue"] : undefined,
     max_revenue: typeof flags["max-revenue"] === "string" ? flags["max-revenue"] : undefined,
@@ -254,7 +264,7 @@ function extractCompanyFiltersFromFlags(flags) {
     offset: typeof flags.offset === "string" ? flags.offset : undefined,
     cursor: typeof flags.cursor === "string" ? flags.cursor : undefined,
     independent: Boolean(flags.independent),
-    exclude_franchises: Boolean(flags["exclude-franchises"]),
+    exclude_franchises: Boolean(flags["exclude-franchises"] || flags["no-franchises"]),
     size_unknown: Boolean(flags["size-unknown"]),
     filed_revenue_only: Boolean(flags["filed-revenue"]),
     medicare: Boolean(flags.medicare),
@@ -545,8 +555,15 @@ export async function runCli(argv, options = {}) {
     return 0;
   }
 
-  // Undocumented compatibility alias for legacy scripts calling `dossier <id>`.
-  const cmd = rawCmd === "dossier" ? "record" : rawCmd;
+  // Support `get-record` / `companies [--preview]` aliases alongside legacy `dossier <id>`.
+  const cmd =
+    rawCmd === "dossier" || rawCmd === "get-record" || rawCmd === "get_record"
+      ? "record"
+      : rawCmd === "companies"
+        ? flags.preview
+          ? "preview"
+          : "search"
+        : rawCmd;
   const asJson = Boolean(flags.json);
 
   if (cmd === "mcp") {
@@ -969,7 +986,7 @@ export async function runCli(argv, options = {}) {
     if (cmd === "record") {
       const id = positional[1] ?? (typeof flags.id === "string" ? flags.id : "");
       if (!id) {
-        io.stderr("Usage: dealport record <company_id_or_bbl> [--evidence]");
+        io.stderr("Usage: dealport record <company_id_or_bbl> [--include-site] [--evidence]");
         return 1;
       }
       const recRes = await client.getRecord(id, {
@@ -1008,6 +1025,9 @@ export async function runCli(argv, options = {}) {
                 .join(", ")}`,
             ]
           : []),
+        ...(d.site && typeof d.site === "object"
+          ? [`Site screening: ${JSON.stringify(d.site)}`]
+          : []),
         ...(evidenceData && Array.isArray(evidenceData.evidence)
           ? [
               `Evidence citations (${evidenceData.evidence.length}):`,
@@ -1024,21 +1044,36 @@ export async function runCli(argv, options = {}) {
     }
 
     if (cmd === "records") {
+      const rawRecordType =
+        typeof flags.type === "string"
+          ? flags.type
+          : typeof flags["record-type"] === "string"
+            ? flags["record-type"]
+            : typeof flags.family === "string"
+              ? flags.family
+              : undefined;
+      if (rawRecordType !== undefined) {
+        const normalizedRecordType = rawRecordType.trim().toLowerCase();
+        if (!MARKET_RECORD_TYPES.includes(normalizedRecordType)) {
+          io.stderr(
+            `Invalid --type "${rawRecordType}". Expected one of: ${MARKET_RECORD_TYPES.join(", ")}`,
+          );
+          return 1;
+        }
+      }
       const filters = {
-        record_type:
-          typeof flags.type === "string"
-            ? flags.type
-            : typeof flags["record-type"] === "string"
-              ? flags["record-type"]
-              : typeof flags.family === "string"
-                ? flags.family
-                : undefined,
+        record_type: rawRecordType,
         subtype: typeof flags.subtype === "string" ? flags.subtype : undefined,
         source_id: typeof flags.source === "string" ? flags.source : (typeof flags["source-id"] === "string" ? flags["source-id"] : undefined),
         state: typeof flags.state === "string" ? flags.state : undefined,
         city: typeof flags.city === "string" ? flags.city : undefined,
         zip: typeof flags.zip === "string" ? flags.zip : undefined,
-        q: typeof flags.q === "string" ? flags.q : positional[1],
+        q:
+          typeof flags.q === "string"
+            ? flags.q
+            : typeof flags.query === "string"
+              ? flags.query
+              : positional[1],
         ein: typeof flags.ein === "string" ? flags.ein : undefined,
         naics: typeof flags.naics === "string" ? flags.naics : undefined,
         company_id:

@@ -1,4 +1,4 @@
-export declare const VERSION = "0.1.7";
+export declare const VERSION = "0.1.8";
 export declare const DEFAULT_BASE_URL = "https://app.dealport.com";
 export declare const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export declare const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -27,6 +27,7 @@ export type MarketRecordType =
   | "company_document"
   | "hiring_signal"
   | "news_signal";
+export type RecordType = MarketRecordType;
 export type PipelineStage =
   | "contacted"
   | "no_answer"
@@ -41,6 +42,7 @@ export type PipelineStage =
 export type TouchChannel = "call" | "email" | "text" | "letter" | "meeting" | "note";
 
 export declare const MARKET_RECORD_TYPES: readonly MarketRecordType[];
+export declare const RECORD_TYPES: readonly RecordType[];
 
 export interface DealportErrorInit {
   status: number;
@@ -268,6 +270,9 @@ export interface MarketFilter {
 
 export interface CompanySearchFilters {
   q?: string;
+  query?: string;
+  nameStartsWith?: string;
+  name_starts_with?: string;
   state?: string;
   domain?: string;
   naics?: string | string[];
@@ -285,11 +290,13 @@ export interface CompanySearchFilters {
   independent?: boolean;
   excludeFranchises?: boolean;
   exclude_franchises?: boolean;
-  foundedBefore?: number;
-  founded_before?: number;
+  noFranchises?: boolean;
+  no_franchises?: boolean;
+  foundedBefore?: number | string;
+  founded_before?: number | string;
   signals?: string | string[];
-  signalDays?: number;
-  signal_days?: number;
+  signalDays?: number | string;
+  signal_days?: number | string;
   sizeUnknown?: boolean;
   size_unknown?: boolean;
   filedRevenue?: boolean;
@@ -374,6 +381,7 @@ export interface CompanySummary {
   sources: number;
   portfolio: { name: string; businesses: number } | null;
   foundedYear?: number | null;
+  signal_summary?: Record<string, unknown> | null;
 }
 
 export interface SearchCompaniesResponse {
@@ -446,11 +454,17 @@ export interface DealportRecord {
   naics?: string[];
   industry?: string[];
   building?: Record<string, unknown>;
+  site?: Record<string, unknown> | null;
   facts: RecordFact[];
   details: Array<{ label: string; value: unknown; sources: string[] }>;
   people: RecordPerson[];
   identifiers: Array<{ type: string; values: string[] }>;
   sources: Array<{ name: string; url: string | null; used_for?: string; latest?: string | null }>;
+}
+
+export interface GetRecordOptions {
+  includeSite?: boolean;
+  include_site?: boolean;
 }
 
 export interface GetRecordResponse {
@@ -904,7 +918,7 @@ export declare class Dealport {
       confirm_max_usd?: number;
     },
   ): Promise<{ data: Record<string, unknown> }>;
-  getRecord(id: string): Promise<GetRecordResponse>;
+  getRecord(id: string, options?: GetRecordOptions): Promise<GetRecordResponse>;
   getRecordEvidence(id: string): Promise<{ data: EvidenceSnapshot }>;
   fetchPages(input: string | string[] | FetchPagesInput): Promise<FetchPagesResponse>;
   matchCompanies(input: MatchCompaniesInput): Promise<MatchCompaniesResponse>;
@@ -1044,7 +1058,7 @@ export declare class Dealport {
   accountBalance(): Promise<{ data: BalanceData }>;
   previewMarketRecords(filters?: MarketRecordSearchFilters): Promise<PreviewMarketRecordsResponse>;
   searchMarketRecords(filters?: MarketRecordSearchFilters): Promise<SearchMarketRecordsResponse>;
-  getMarketRecord(id: string): Promise<GetRecordResponse>;
+  getMarketRecord(id: string, options?: GetRecordOptions): Promise<GetRecordResponse>;
   addToProject(input: AddToProjectInput): Promise<Record<string, unknown>>;
   saveProjectSearch(
     projectIdOrInput: string | ({ projectId?: string; project_id?: string } & ProjectSourcePatch),

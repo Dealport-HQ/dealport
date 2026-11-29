@@ -55,7 +55,11 @@
           "max_revenue": { "type": "number", "description": "Maximum annual revenue in USD" },
           "min_employees": { "type": "number", "description": "Minimum headcount" },
           "max_employees": { "type": "number", "description": "Maximum headcount" },
-          "independent": { "type": "boolean", "description": "Only privately held independent companies" }
+          "independent": { "type": "boolean", "description": "Only privately held independent companies" },
+          "exclude_franchises": { "type": "boolean", "description": "Exclude franchise brand operators" },
+          "founded_before": { "type": "integer", "description": "Filed formation or officer-registry year on or before this year" },
+          "signals": { "type": "array", "items": { "type": "string" }, "description": "Catalyst signal filters (hiring_signal, news_signal, exec_hire, sba_loan, gov_contract, succession_20yr)" },
+          "signal_days": { "type": "integer", "description": "Lookback window in days for signals" }
         }
       }
     },
@@ -72,6 +76,10 @@
           "min_employees": { "type": "number", "description": "Minimum headcount" },
           "max_employees": { "type": "number", "description": "Maximum headcount" },
           "independent": { "type": "boolean", "description": "Only privately held independent companies" },
+          "exclude_franchises": { "type": "boolean", "description": "Exclude franchise brand operators" },
+          "founded_before": { "type": "integer", "description": "Filed formation or officer-registry year on or before this year" },
+          "signals": { "type": "array", "items": { "type": "string" }, "description": "Catalyst signal filters (hiring_signal, news_signal, exec_hire, sba_loan, gov_contract, succession_20yr)" },
+          "signal_days": { "type": "integer", "description": "Lookback window in days for signals" },
           "limit": { "type": "integer", "description": "Maximum companies to return (1 to 50)" },
           "offset": { "type": "integer", "description": "Pagination offset" }
         }
@@ -95,12 +103,13 @@
     },
     {
       "name": "get_record",
-      "description": "Open one cited company Record (UUID) or NYC building Record (10-digit BBL) with primary public-filing citations, principals, and identifiers. $0.01 ($0.00 repeat within 30 days).",
+      "description": "Open one cited company Record (UUID), NYC building Record (10-digit BBL), or rec_* market Record with primary public-filing citations, principals, and identifiers. $0.01 ($0.00 repeat within 30 days).",
       "inputSchema": {
         "type": "object",
         "required": ["id"],
         "properties": {
-          "id": { "type": "string", "description": "Dealport company UUID or 10-digit NYC BBL" }
+          "id": { "type": "string", "description": "Dealport company UUID, 10-digit NYC BBL, or rec_* market record id" },
+          "include_site": { "type": "boolean", "description": "Include $0.00 physical facility, power/utility, floodplain, and environmental screening metrics" }
         }
       }
     },
@@ -334,5 +343,5 @@
       }
     }
   ],
-  "version": "0.1.7"
+  "version": "0.1.8"
 }

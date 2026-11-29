@@ -13,6 +13,7 @@ from typing import Any, Callable, Mapping, Sequence
 from .client import (
     _UNSET,
     DEFAULT_BASE_URL,
+    MARKET_RECORD_TYPES,
     MCP_SERVER_URL,
     Dealport,
     DealportError,
@@ -23,7 +24,7 @@ from .client import (
     write_stored_credentials,
 )
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 
 HELP_TEXT = f"""Dealport Python CLI v{VERSION} - The SMB knowledge layer for agents and humans
 
@@ -41,11 +42,13 @@ Authentication & Setup:
 Discovery, Records & Matching:
   preview [filters]                        Size a market & view 5 sample companies ($0.00)
   search [filters] [--limit N]             Search 28M+ US private companies ($0.01/record)
+  companies [filters] [--preview]          Size (--preview, $0.00) or search ($0.01/record) 28M+ US companies
   buildings --borough <MN|BK|QN|BX|SI>     Search NYC commercial & multifamily properties ($0.01/record)
   building-owners <bbl1,bbl2>              Quote ($0.00) or resolve ($0.05/owner) NYC building principals
   property <address> [--permits]           50-state US parcel & deed owner lookup ($0.03/parcel, 30d free repeat)
-  record <id_or_bbl> [--evidence]          Open a cited company, building, or rec_* market Record ($0.01)
-  records [--type filing|manifest|...]     Search or --preview lower-middle-market filings, manifests, contracts & tax ($0.00 preview / $0.01 record)
+  record <id_or_bbl> [--include-site]      Open a cited company, building, or rec_* market Record ($0.01; --include-site $0.00; --evidence)
+  records [--type <family>] [--preview]    Search or --preview company_record, filing, manifest, contract, tax_document, permit,
+                                           company_document, hiring_signal & news_signal ($0.00 preview / $0.01 record)
   pages <id_or_domain...> [--paths /,...]  Read clean company website Markdown ($0.00 cached / $0.01 live)
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
@@ -66,6 +69,21 @@ Owners, Research, Playbooks, Projects & Avery:
   blocklist [list | add <d1,d2> | remove]  Manage NDA, portfolio & CRM exclusions ($0.00)
   avery [status | reach-out | accept-intro] Inspect Avery status ($0.00), queue outreach ($0.02/email, up to 150 owners/mo, --yes),
                                            or accept a Warm Yes intro ($25.00, --yes)
+
+Company Filters (for preview, search & companies):
+  --state <XX>          Two-letter US state (e.g. OH, TX, FL)
+  --naics <codes>       Comma-separated 2-to-6 digit NAICS codes (e.g. 238220)
+  --q, --query <prefix> Company name prefix
+  --domain <host>       Company website domain (e.g. acme.com)
+  --min-revenue <usd>   Minimum annual revenue
+  --max-revenue <usd>   Maximum annual revenue
+  --min-employees <n>   Minimum headcount
+  --max-employees <n>   Maximum headcount
+  --independent         Privately held independent businesses only
+  --exclude-franchises  Exclude franchise brand operators
+  --founded-before <yr> Filed formation or officer-registry year <= yr (e.g. 2006)
+  --signals <csv>       LMM catalyst signals (hiring_signal, news_signal, exec_hire, active_hiring, sba_loan, ucc_lien, gov_contract, succession_20yr, ...)
+  --signal-days <days>  Lookback window in days for signals (e.g. 90)
 """
 
 
@@ -111,7 +129,15 @@ def parse_cli_args(argv: Sequence[str]) -> tuple[list[str], dict[str, Any]]:
 
 def _extract_company_filters(flags: Mapping[str, Any]) -> dict[str, Any]:
     return {
-        "q": flags.get("q") if isinstance(flags.get("q"), str) else None,
+        "q": (
+            flags.get("q")
+            if isinstance(flags.get("q"), str)
+            else flags.get("query")
+            if isinstance(flags.get("query"), str)
+            else flags.get("name-starts-with")
+            if isinstance(flags.get("name-starts-with"), str)
+            else None
+        ),
         "state": flags.get("state") if isinstance(flags.get("state"), str) else None,
         "domain": flags.get("domain") if isinstance(flags.get("domain"), str) else None,
         "naics": flags.get("naics") if isinstance(flags.get("naics"), str) else None,
@@ -121,7 +147,13 @@ def _extract_company_filters(flags: Mapping[str, Any]) -> dict[str, Any]:
         "sells": flags.get("sells") if isinstance(flags.get("sells"), str) else None,
         "store_words": flags.get("store-words") if isinstance(flags.get("store-words"), str) else None,
         "care_types": flags.get("care-types") if isinstance(flags.get("care-types"), str) else None,
-        "signals": flags.get("signals") if isinstance(flags.get("signals"), str) else None,
+        "signals": (
+            flags.get("signals")
+            if isinstance(flags.get("signals"), str)
+            else flags.get("signal")
+            if isinstance(flags.get("signal"), str)
+            else None
+        ),
         "min_revenue": flags.get("min-revenue") if isinstance(flags.get("min-revenue"), str) else None,
         "max_revenue": flags.get("max-revenue") if isinstance(flags.get("max-revenue"), str) else None,
         "min_employees": flags.get("min-employees") if isinstance(flags.get("min-employees"), str) else None,
@@ -133,7 +165,7 @@ def _extract_company_filters(flags: Mapping[str, Any]) -> dict[str, Any]:
         "offset": flags.get("offset") if isinstance(flags.get("offset"), str) else None,
         "cursor": flags.get("cursor") if isinstance(flags.get("cursor"), str) else None,
         "independent": bool(flags.get("independent")),
-        "exclude_franchises": bool(flags.get("exclude-franchises")),
+        "exclude_franchises": bool(flags.get("exclude-franchises") or flags.get("no-franchises")),
         "size_unknown": bool(flags.get("size-unknown")),
         "filed_revenue_only": bool(flags.get("filed-revenue")),
         "medicare": bool(flags.get("medicare")),
@@ -285,10 +317,17 @@ def run_cli(
         out(HELP_TEXT)
         return 0
 
-    cmd = positional[0]
-    if cmd == "version":
+    raw_cmd = positional[0]
+    if raw_cmd == "version":
         out(VERSION)
         return 0
+    cmd = (
+        "record"
+        if raw_cmd in ("get-record", "get_record")
+        else ("preview" if flags.get("preview") else "search")
+        if raw_cmd == "companies"
+        else raw_cmd
+    )
 
     is_webhook_create_with_url = cmd == "webhooks" and len(positional) > 1 and positional[1] == "create"
     api_key_flag = flags.get("key") if isinstance(flags.get("key"), str) else None
@@ -709,7 +748,10 @@ def run_cli(
             return _emit(res, summary)
 
         if cmd == "record":
-            target = positional[1] if len(positional) > 1 else ""
+            target = positional[1] if len(positional) > 1 else (_first_str(flags, "id") or "")
+            if not target:
+                err("Usage: dealport record <company_id_or_bbl> [--include-site] [--evidence]")
+                return 1
             rec = dp.get_record(target, include_site=bool(flags.get("site") or flags.get("include-site")))
             if flags.get("evidence"):
                 ev = dp.get_record_evidence(target)
@@ -717,14 +759,18 @@ def run_cli(
             return _emit(rec)
 
         if cmd == "records":
+            raw_record_type = _first_str(flags, "type", "record-type", "family")
+            if raw_record_type is not None and raw_record_type.lower() not in MARKET_RECORD_TYPES:
+                err(f'Invalid --type "{raw_record_type}". Expected one of: {", ".join(MARKET_RECORD_TYPES)}')
+                return 1
             record_filters = {
-                "record_type": _first_str(flags, "type", "record-type", "family"),
+                "record_type": raw_record_type,
                 "subtype": _first_str(flags, "subtype"),
                 "source_id": _first_str(flags, "source", "source-id"),
                 "state": _first_str(flags, "state"),
                 "city": _first_str(flags, "city"),
                 "zip": _first_str(flags, "zip"),
-                "q": _first_str(flags, "q") or (positional[1] if len(positional) > 1 else None),
+                "q": _first_str(flags, "q", "query") or (positional[1] if len(positional) > 1 else None),
                 "ein": _first_str(flags, "ein"),
                 "naics": _first_str(flags, "naics"),
                 "company_id": _first_str(flags, "company-id", "company"),

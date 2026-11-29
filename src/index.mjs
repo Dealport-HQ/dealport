@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const VERSION = "0.1.7";
+export const VERSION = "0.1.8";
 export const DEFAULT_BASE_URL = "https://app.dealport.com";
 export const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";
@@ -130,7 +130,7 @@ export function normalizeCompanyFilters(filters = {}) {
   if (!filters || typeof filters !== "object") return {};
   const out = {};
 
-  const q = filters.q ?? filters.name_starts_with ?? filters.nameStartsWith;
+  const q = filters.q ?? filters.query ?? filters.name_starts_with ?? filters.nameStartsWith;
   if (typeof q === "string" && q.trim()) out.q = q.trim();
   if (typeof filters.state === "string" && filters.state.trim()) out.state = filters.state.trim().toUpperCase();
   if (typeof filters.domain === "string" && filters.domain.trim()) out.domain = filters.domain.trim();
@@ -190,7 +190,10 @@ export function normalizeCompanyFilters(filters = {}) {
 
   const boolPairs = [
     ["independent", filters.independent],
-    ["exclude_franchises", filters.excludeFranchises ?? filters.exclude_franchises],
+    [
+      "exclude_franchises",
+      filters.excludeFranchises ?? filters.exclude_franchises ?? filters.noFranchises ?? filters.no_franchises,
+    ],
     ["size_unknown", filters.sizeUnknown ?? filters.size_unknown],
     ["filed_revenue_only", filters.filedRevenue ?? filters.filed_revenue_only],
     ["medicare", filters.medicare],
@@ -248,6 +251,8 @@ export const MARKET_RECORD_TYPES = Object.freeze([
   "hiring_signal",
   "news_signal",
 ]);
+
+export const RECORD_TYPES = MARKET_RECORD_TYPES;
 
 export function normalizeMarketRecordFilters(filters = {}) {
   if (!filters || typeof filters !== "object") return {};
@@ -1323,8 +1328,8 @@ export class Dealport {
     return this.request(`/api/v1/records${suffix ? `?${suffix}` : ""}`);
   }
 
-  getMarketRecord(id) {
-    return this.getRecord(id);
+  getMarketRecord(id, options = {}) {
+    return this.getRecord(id, options);
   }
 
   addToProject(input = {}) {

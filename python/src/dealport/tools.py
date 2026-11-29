@@ -38,20 +38,20 @@ _COMPANY_FILTER_PROPERTIES: dict[str, dict[str, Any]] = {
     },
     "exclude_franchises": {
         "type": "boolean",
-        "description": "Exclude franchise brand operators so only non-franchised businesses match",
+        "description": "Exclude franchise brand operators so only non-franchised operating businesses match",
     },
     "founded_before": {
         "type": "integer",
-        "description": "Only companies with a filed formation or officer-registry year on or before this year (e.g. 2006)",
+        "description": "Only companies with a filed formation or officer-registry year on or before this year (e.g. 2006 for 20+ year succession targets)",
     },
     "signals": {
         "type": "array",
         "items": {"type": "string"},
-        "description": "Filter to companies with live LMM catalyst signals (hiring_signal, news_signal, exec_hire, sba_loan, ucc_lien, gov_contract, tax_warrant, succession_20yr)",
+        "description": "Filter to companies with live LMM catalyst signals: exec_hire, active_hiring, sba_loan, ucc_lien, gov_contract, tax_warrant, irs_990, osha_citation, eda_expansion, bankruptcy, hazwaste_manifest, web_capability, succession_20yr, hiring_signal, news_signal, or any record_type",
     },
     "signal_days": {
         "type": "integer",
-        "description": "Restrict signals to filings or observations within the last N days (e.g. 90)",
+        "description": "Lookback window in days for signals (e.g. 90)",
     },
     "licensed": {
         "type": "boolean",
@@ -151,7 +151,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "read_only_hint": True,
         "destructive_hint": False,
         "open_world_hint": False,
-        "description": "Size and preview lower-middle-market records across filings (SEC Form D, UCC liens, SOS filings), manifests (hazardous waste, EPA TRI transfers, port/maritime cargo), contracts (USAspending federal and municipal/state), tax documents (IRS Form 990 returns, franchise/sales tax, tax liens), permits, and company web documents ($0.00: returns matching count, breakdown by record_type, and 5 sample rows).",
+        "description": "Size and preview lower-middle-market records across company_record, filing (SEC Form D, UCC liens, SOS filings), manifest (hazardous waste, EPA TRI transfers, port/maritime cargo), contract (USAspending federal and municipal/state), tax_document (IRS Form 990 returns, franchise/sales tax, tax liens), permit, company_document, hiring_signal (rec_hir_*), and news_signal (rec_nws_*) ($0.00: returns matching count, breakdown by record_type, and 5 sample rows).",
         "parameters": {
             "type": "object",
             "properties": copy.deepcopy(_MARKET_RECORD_FILTER_PROPERTIES),
@@ -165,7 +165,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "read_only_hint": False,
         "destructive_hint": False,
         "open_world_hint": False,
-        "description": "Search and retrieve cited lower-middle-market filings, manifests, contracts, tax documents, permits, and company web documents with amounts, counterparties, certifying officers, EINs, and direct filing/PDF URLs ($0.01 per fresh record returned; $0.00 repeat within 30 days).",
+        "description": "Search and retrieve cited lower-middle-market records across company_record, filing, manifest, contract, tax_document, permit, company_document, hiring_signal, and news_signal with amounts, counterparties, certifying officers, EINs, and direct filing/PDF URLs ($0.01 per fresh record returned; $0.00 repeat within 30 days).",
         "parameters": {
             "type": "object",
             "properties": {
@@ -214,7 +214,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "read_only_hint": False,
         "destructive_hint": False,
         "open_world_hint": False,
-        "description": "Open one cited company Record (UUID), NYC building Record (10-digit BBL), or market Record (rec_* filing, manifest, contract, tax document, permit, or company document) with primary public-filing citations ($0.01; $0.00 repeat within 30 days).",
+        "description": "Open one cited company Record (UUID), NYC building Record (10-digit BBL), or market Record (rec_* filing, manifest, contract, tax document, permit, company document, hiring signal, or news signal) with primary public-filing citations ($0.01; $0.00 repeat within 30 days).",
         "parameters": {
             "type": "object",
             "required": ["id"],
@@ -222,7 +222,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "id": {"type": "string", "description": "Dealport company UUID, 10-digit NYC BBL, or rec_* market record id"},
                 "include_site": {
                     "type": "boolean",
-                    "description": "Attach $0.00 point-scoped physical facility, utility, floodplain, and environmental screening metrics",
+                    "description": "Include physical facility, power/utility, floodplain, and environmental point measurements ($0.00; automatic on industrial/CRE sectors, cached 30 days)",
                 },
             },
             "additionalProperties": False,
