@@ -1,0 +1,22 @@
+# Smithery configuration file: https://smithery.ai/docs/build/project-config
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    required:
+      - apiKey
+    properties:
+      apiKey:
+        type: string
+        title: Dealport API Key
+        description: Dealport API key (dp_live_...). Create a key with a $5.00 free starting USD balance at https://app.dealport.com/connect?tab=keys
+  commandFunction: |-
+    (config) => ({
+      command: "npx",
+      args: ["-y", "dealport", "mcp", "serve"],
+      env: {
+        DP_API_KEY: config.apiKey
+      }
+    })
+  exampleConfig:
+    apiKey: dp_live_example_key
