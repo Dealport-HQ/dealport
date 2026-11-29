@@ -1,5 +1,11 @@
 # Dealport
 
+[![Install in Cursor](https://img.shields.io/badge/Install_in-Cursor-000000?logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=dealport&config=eyJ1cmwiOiJodHRwczovL2FwcC5kZWFscG9ydC5jb20vYXBpL21jcCJ9)
+[![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%7B%22name%22%3A%22dealport%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapp.dealport.com%2Fapi%2Fmcp%22%7D)
+[![npm v0.1.10](https://img.shields.io/npm/v/dealport?color=0f766e&label=npm)](https://www.npmjs.com/package/dealport)
+[![PyPI v0.1.10](https://img.shields.io/pypi/v/dealport?color=1d4ed8&label=pypi)](https://pypi.org/project/dealport/)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-com.dealport%2Fdealport-7c3aed)](https://registry.modelcontextprotocol.io/?q=com.dealport%2Fdealport)
+[![Context7](https://img.shields.io/badge/Context7-Dealport--HQ%2Fdealport-059669)](https://context7.com/dealport-hq/dealport)
 [![Dealport-HQ/dealport MCP server](https://glama.ai/mcp/servers/Dealport-HQ/dealport/badges/score.svg)](https://glama.ai/mcp/servers/Dealport-HQ/dealport)
 [![Dealport MCP connector](https://glama.ai/mcp/connectors/com.dealport/dealport/badges/score.svg)](https://glama.ai/mcp/connectors/com.dealport/dealport)
 [![Dealport on mcptry](https://mcptry.com/badge/com.dealport/dealport)](https://mcptry.com/servers/com.dealport/dealport)
@@ -66,9 +72,39 @@ claude mcp add --transport http dealport https://app.dealport.com/api/mcp
 ```
 
 ### Cursor
-Install from this repository's Cursor plugin marketplace (`.cursor-plugin/marketplace.json` -> `plugins/dealport`, URL-only OAuth MCP + skill), or write `.cursor/mcp.json` locally:
+[![Install in Cursor](https://img.shields.io/badge/Install_in-Cursor-000000?logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=dealport&config=eyJ1cmwiOiJodHRwczovL2FwcC5kZWFscG9ydC5jb20vYXBpL21jcCJ9)
+
+Click **Install in Cursor** above, install from this repository's Cursor plugin marketplace (`.cursor-plugin/marketplace.json` -> `plugins/dealport`, URL-only OAuth MCP + skill), or write `.cursor/mcp.json` locally:
 ```bash
 npx dealport mcp cursor --write
+```
+
+### VS Code
+[![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%7B%22name%22%3A%22dealport%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapp.dealport.com%2Fapi%2Fmcp%22%7D)
+
+Click **Install in VS Code** above, or add to `.vscode/mcp.json`:
+```json
+{
+  "servers": { "dealport": { "type": "http", "url": "https://app.dealport.com/api/mcp" } }
+}
+```
+
+### Windsurf (`~/.codeium/windsurf/mcp_config.json`)
+```json
+{
+  "mcpServers": {
+    "dealport": { "serverUrl": "https://app.dealport.com/api/mcp" }
+  }
+}
+```
+
+### Zed (`~/.config/zed/settings.json`)
+```json
+{
+  "context_servers": {
+    "dealport": { "url": "https://app.dealport.com/api/mcp" }
+  }
+}
 ```
 
 ### GitHub Copilot CLI
@@ -297,8 +333,9 @@ Dealport's team runs origination end-to-end: searches, Playbooks, custom domains
 
 ---
 
-## What's New in `v0.1.8`
+## What's New in `v0.1.10`
 
+- **1-Click Editor Install & Zero-Touch OIDC Lockstep (`v0.1.10`):** Published in lockstep across npm (`dealport@0.1.10`), PyPI (`dealport==0.1.10`), and the Official MCP Registry (`com.dealport/dealport`), with 1-click HTTPS install links for Cursor and VS Code plus Windsurf, Zed, and `smithery.yaml` configs.
 - **LMM Catalyst Signal & Founder Succession Filters (`preview_companies`, `search_companies`, CLI `preview` / `search` / `companies`):** Filter 28M+ US private companies by `signals` (`hiring_signal`, `news_signal`, `exec_hire`, `active_hiring`, `sba_loan`, `ucc_lien`, `gov_contract`, `tax_warrant`, `irs_990`, `osha_citation`, `eda_expansion`, `bankruptcy`, `hazwaste_manifest`, `web_capability`, `succession_20yr`), `signal_days` lookback windows, `founded_before` (e.g. `2006` for 20+ year founder succession screening), and `exclude_franchises`.
 - **9 Market Record Families (`preview_market_records`, `search_market_records`, CLI `records`):** Full TypeScript, Python, CLI, and JSON-schema support for all 9 `record_type` values, including `hiring_signal` (`rec_hir_*`) and `news_signal` (`rec_nws_*`).
 - **On-Demand Physical Facility Site Screening (`get_record` / CLI `record --include-site`):** Pass `include_site=true` (`GET /api/v1/records/{id}?include_site=1`) for `$0.00` point-scoped physical facility measurements across USGS elevation, FEMA flood zones, EPA environmental records, HUD, Overture building footprints, and OpenInfraMap power/substation proximity (cached 30 days; included automatically on industrial and CRE sectors).
