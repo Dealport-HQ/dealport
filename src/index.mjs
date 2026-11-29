@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const VERSION = "0.1.8";
+export const VERSION = "0.1.9";
 export const DEFAULT_BASE_URL = "https://app.dealport.com";
 export const MCP_SERVER_URL = "https://app.dealport.com/api/mcp";
 export const LLMS_TXT_URL = "https://app.dealport.com/llms.txt";

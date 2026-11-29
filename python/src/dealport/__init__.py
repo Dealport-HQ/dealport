@@ -19,7 +19,7 @@ from .client import (
 )
 from .tools import TOOL_SPECS, anthropic_tools, as_callables, dispatch_tool_call, openai_tools
 
-__version__ = "0.1.8"
+__version__ = "0.1.9"
 
 __all__ = [
     "__version__",
