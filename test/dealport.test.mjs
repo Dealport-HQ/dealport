@@ -16,9 +16,11 @@ import {
   DealportError,
   dispatchToolCall,
   getCredentialsPath,
+  MARKET_RECORD_TYPES,
   MCP_SERVER_URL,
   openaiTools,
   readStoredCredentials,
+  RECORD_TYPES,
   TOOL_SPECS,
   toolDefinitions,
   vercelAiTools,
@@ -378,6 +380,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
       if (url.pathname.startsWith("/api/v1/records/") && req.method === "GET") {
         const id = decodeURIComponent(url.pathname.slice("/api/v1/records/".length));
+        const includeSite = url.searchParams.get("include_site") === "1";
         return send(200, {
           data: {
             id,
@@ -386,6 +389,16 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
             summary: "Commercial HVAC installation and preventative maintenance contractor in Central Ohio.",
             website: "https://buckeyeclimate.example",
             phone: "+16145550100",
+            ...(includeSite
+              ? {
+                  site: {
+                    elevation_m: 245,
+                    fema_flood_zone: "X",
+                    nearest_substation_km: 1.4,
+                    epa_frs_count_1km: 0,
+                  },
+                }
+              : {}),
             facts: [
               {
                 kind: "revenue",
@@ -1217,9 +1230,9 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     // Direct SDK calls across every method
     const dp = new Dealport({ apiKey: "dp_live_sdk", baseUrl });
-    assert.equal(VERSION, "0.1.7");
+    assert.equal(VERSION, "0.1.8");
     assert.equal((await dp.health()).ok, true);
-    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.7");
+    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.8");
     const balData = (await dp.balance()).data;
     assert.equal(balData.available_usd, 4.75);
     assert.equal(balData.action_rates_usd.owner_hit, 0.09);
@@ -1631,6 +1644,122 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     );
     assert.match(recCliIo.stdoutText(), /Matching market records: 318/);
 
+    // Wave-5/6 v0.1.8 capabilities: LMM catalyst signal filters, 9 record_type families, companies CLI, and include_site
+    assert.deepEqual(MARKET_RECORD_TYPES, [
+      "company_record",
+      "filing",
+      "manifest",
+      "contract",
+      "tax_document",
+      "permit",
+      "company_document",
+      "hiring_signal",
+      "news_signal",
+    ]);
+    assert.equal(RECORD_TYPES, MARKET_RECORD_TYPES);
+
+    const previewSpec = TOOL_SPECS.find((s) => s.name === "preview_companies");
+    const searchSpec = TOOL_SPECS.find((s) => s.name === "search_companies");
+    for (const spec of [previewSpec, searchSpec]) {
+      assert.equal(spec.parameters.properties.exclude_franchises.type, "boolean");
+      assert.equal(spec.parameters.properties.founded_before.type, "integer");
+      assert.equal(spec.parameters.properties.signals.type, "array");
+      assert.equal(spec.parameters.properties.signal_days.type, "integer");
+    }
+    const mktRecordSpec = TOOL_SPECS.find((s) => s.name === "search_market_records");
+    assert.deepEqual(mktRecordSpec.parameters.properties.record_type.enum, [...MARKET_RECORD_TYPES]);
+    const getRecordSpec = TOOL_SPECS.find((s) => s.name === "get_record");
+    assert.equal(getRecordSpec.parameters.properties.include_site.type, "boolean");
+
+    requests = [];
+    const compPrevIo = createIoCapture();
+    assert.equal(
+      await runCli(
+        [
+          "companies",
+          "--state",
+          "OH",
+          "--query",
+          "commercial HVAC",
+          "--exclude-franchises",
+          "--founded-before",
+          "2006",
+          "--signals",
+          "hiring_signal,news_signal",
+          "--signal-days",
+          "90",
+          "--preview",
+          "--json",
+        ],
+        { env: { DP_API_KEY: "dp_live_tools_js", DP_API_URL: baseUrl }, io: compPrevIo },
+      ),
+      0,
+    );
+    assert.equal(requests[0].pathname, "/api/v1/companies/preview");
+    assert.equal(requests[0].body.state, "OH");
+    assert.equal(requests[0].body.q, "commercial HVAC");
+    assert.equal(requests[0].body.exclude_franchises, true);
+    assert.equal(requests[0].body.founded_before, "2006");
+    assert.deepEqual(requests[0].body.signals, ["hiring_signal", "news_signal"]);
+    assert.equal(requests[0].body.signal_days, "90");
+
+    const compSearchIo = createIoCapture();
+    assert.equal(
+      await runCli(
+        ["companies", "--state", "OH", "--query", "Buckeye", "--exclude-franchises", "--founded-before", "2006", "--json"],
+        { env: { DP_API_KEY: "dp_live_tools_js", DP_API_URL: baseUrl }, io: compSearchIo },
+      ),
+      0,
+    );
+    assert.equal(requests[1].pathname, "/api/v1/companies");
+    assert.equal(requests[1].query.q, "Buckeye");
+    assert.equal(requests[1].query.exclude_franchises, "1");
+    assert.equal(requests[1].query.founded_before, "2006");
+
+    const hiringCliIo = createIoCapture();
+    assert.equal(
+      await runCli(["records", "--type", "hiring_signal", "--state", "OH", "--json"], {
+        env: { DP_API_KEY: "dp_live_tools_js", DP_API_URL: baseUrl },
+        io: hiringCliIo,
+      }),
+      0,
+    );
+    assert.equal(JSON.parse(hiringCliIo.stdoutText()).data[0].record_type, "hiring_signal");
+
+    const newsCliIo = createIoCapture();
+    assert.equal(
+      await runCli(["records", "--type", "news_signal", "--state", "OH", "--json"], {
+        env: { DP_API_KEY: "dp_live_tools_js", DP_API_URL: baseUrl },
+        io: newsCliIo,
+      }),
+      0,
+    );
+    assert.equal(JSON.parse(newsCliIo.stdoutText()).data[0].record_type, "news_signal");
+
+    const badTypeIo = createIoCapture();
+    assert.equal(
+      await runCli(["records", "--type", "invalid_family", "--state", "OH"], {
+        env: { DP_API_KEY: "dp_live_tools_js", DP_API_URL: baseUrl },
+        io: badTypeIo,
+      }),
+      1,
+    );
+    assert.match(badTypeIo.stderrText(), /hiring_signal, news_signal/);
+
+    const siteCliIo = createIoCapture();
+    assert.equal(
+      await runCli(["get-record", SAMPLE_UUID_1, "--include-site", "--json"], {
+        env: { DP_API_KEY: "dp_live_tools_js", DP_API_URL: baseUrl },
+        io: siteCliIo,
+      }),
+      0,
+    );
+    assert.equal(requests.at(-1).query.include_site, "1");
+    assert.equal(JSON.parse(siteCliIo.stdoutText()).data.site.fema_flood_zone, "X");
+
+    const toolSiteRes = await dispatchToolCall(dp, "get_record", { id: SAMPLE_UUID_1, include_site: true });
+    assert.equal(toolSiteRes.data.site.elevation_m, 245);
+
     await assert.rejects(() => dispatchToolCall(dp, "nonexistent_tool", {}), /Unknown Dealport tool/);
   });
 
@@ -1650,7 +1779,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.name, "dealport");
-    assert.equal(pkg.version, "0.1.7");
+    assert.equal(pkg.version, "0.1.8");
     assert.equal(VERSION, pkg.version);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.dependencies, undefined);

@@ -11,12 +11,12 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Literal, Mapping, Sequence
 
 DEFAULT_BASE_URL = "https://app.dealport.com"
 MCP_SERVER_URL = "https://app.dealport.com/api/mcp"
 LLMS_TXT_URL = "https://app.dealport.com/llms.txt"
-SDK_VERSION = "0.1.7"
+SDK_VERSION = "0.1.8"
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 _UNSET = object()
@@ -181,7 +181,7 @@ def normalize_company_filters(filters: Mapping[str, Any] | None = None, **kwargs
     merged.update(kwargs)
 
     out: dict[str, Any] = {}
-    q = merged.get("q") or merged.get("name_starts_with") or merged.get("nameStartsWith")
+    q = merged.get("q") or merged.get("query") or merged.get("name_starts_with") or merged.get("nameStartsWith")
     if isinstance(q, str) and q.strip():
         out["q"] = q.strip()
     state = merged.get("state")
@@ -261,7 +261,7 @@ def normalize_company_filters(filters: Mapping[str, Any] | None = None, **kwargs
 
     bool_keys = [
         ("independent", ("independent",)),
-        ("exclude_franchises", ("exclude_franchises", "excludeFranchises")),
+        ("exclude_franchises", ("exclude_franchises", "excludeFranchises", "no_franchises", "noFranchises")),
         ("size_unknown", ("size_unknown", "sizeUnknown")),
         ("filed_revenue_only", ("filed_revenue_only", "filedRevenue")),
         ("medicare", ("medicare",)),
@@ -310,7 +310,19 @@ def _filters_to_query_string(normalized: Mapping[str, Any]) -> str:
     return urllib.parse.urlencode(pairs)
 
 
-MARKET_RECORD_TYPES: tuple[str, ...] = (
+RecordType = Literal[
+    "company_record",
+    "filing",
+    "manifest",
+    "contract",
+    "tax_document",
+    "permit",
+    "company_document",
+    "hiring_signal",
+    "news_signal",
+]
+
+MARKET_RECORD_TYPES: tuple[RecordType, ...] = (
     "company_record",
     "filing",
     "manifest",
@@ -321,6 +333,8 @@ MARKET_RECORD_TYPES: tuple[str, ...] = (
     "hiring_signal",
     "news_signal",
 )
+
+RECORD_TYPES: tuple[RecordType, ...] = MARKET_RECORD_TYPES
 
 
 def normalize_market_record_filters(filters: Mapping[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
@@ -1746,8 +1760,8 @@ class Dealport:
         qs = _market_filters_to_query_string(normalized, preview=False)
         return self.request(f"/api/v1/records{f'?{qs}' if qs else ''}")
 
-    def get_market_record(self, record_id: str) -> dict[str, Any]:
-        return self.get_record(record_id)
+    def get_market_record(self, record_id: str, *, include_site: bool = False) -> dict[str, Any]:
+        return self.get_record(record_id, include_site=include_site)
 
     def add_to_project(
         self,

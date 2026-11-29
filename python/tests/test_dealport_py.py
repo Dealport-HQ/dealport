@@ -24,7 +24,9 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from dealport import (  # noqa: E402
+    MARKET_RECORD_TYPES,
     MCP_SERVER_URL,
+    RECORD_TYPES,
     TOOL_SPECS,
     Dealport,
     DealportError,
@@ -280,10 +282,13 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
 
             if parsed_url.path.startswith("/api/v1/records/") and self.command == "GET":
                 rec_id = urllib.parse.unquote(parsed_url.path.removeprefix("/api/v1/records/"))
+                rec_data: dict[str, Any] = {"id": rec_id, "kind": "company", "name": "Buckeye Climate Control LLC"}
+                if query.get("include_site") == "1":
+                    rec_data["site"] = {"elevation_m": 245, "fema_flood_zone": "X", "nearest_substation_km": 1.4}
                 send_json(
                     200,
                     {
-                        "data": {"id": rec_id, "kind": "company", "name": "Buckeye Climate Control LLC"},
+                        "data": rec_data,
                         "cost_usd": 0.01,
                     },
                 )
@@ -684,10 +689,10 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
         base_url = self.api["base_url"]
         dp = Dealport("dp_live_py_sdk", base_url=base_url)
 
-        self.assertEqual(__version__, "0.1.7")
-        self.assertEqual(CLI_VERSION, "0.1.7")
+        self.assertEqual(__version__, "0.1.8")
+        self.assertEqual(CLI_VERSION, "0.1.8")
         self.assertIs(dp.health()["ok"], True)
-        self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.7")
+        self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.8")
         bal = dp.balance()["data"]
         self.assertEqual(bal["available_usd"], 4.75)
         self.assertEqual(bal["action_rates_usd"]["owner_hit"], 0.09)
@@ -844,7 +849,7 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
 
         ver_out: list[str] = []
         self.assertEqual(run_cli(["--version"], env={}, stdout=ver_out.append), 0)
-        self.assertEqual(ver_out, ["0.1.7"])
+        self.assertEqual(ver_out, ["0.1.8"])
 
         pb_out: list[str] = []
         self.assertEqual(run_cli(["playbooks", "list"], env=env, stdout=pb_out.append), 0)
@@ -998,7 +1003,7 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
         live_owner = find_owner_fn(SAMPLE_UUID_1, person="Martin Kowalski")
         self.assertEqual(live_owner["email"], "mkowalski@buckeyeclimate.example")
 
-        # Verify v0.1.7 47/47 MCP tools parity (matching JS SDK & live MCP server)
+        # Verify v0.1.8 47/47 MCP tools parity (matching JS SDK & live MCP server)
         all_with_avery = openai_tools(include_avery_mutations=True)
         self.assertEqual(len(TOOL_SPECS), 47)
         self.assertEqual(len(all_with_avery), 47)
@@ -1154,6 +1159,100 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
         self.assertIn("Buckeye Climate Control LLC (Columbus, OH)", "\n".join(out_doctor))
         report_reqs = [r["body"]["stage"] for r in self.api["requests"] if r["pathname"] == "/api/v1/onboarding/report"]
         self.assertEqual(report_reqs, ["configured", "proof_passed"])
+
+    def test_v018_wave6_signals_record_types_and_site_screening(self) -> None:
+        base_url = self.api["base_url"]
+        dp = Dealport("dp_live_py_v018", base_url=base_url)
+        env_cli = {"DP_API_KEY": "dp_live_py_v018", "DP_API_URL": base_url}
+
+        self.assertEqual(
+            MARKET_RECORD_TYPES,
+            (
+                "company_record",
+                "filing",
+                "manifest",
+                "contract",
+                "tax_document",
+                "permit",
+                "company_document",
+                "hiring_signal",
+                "news_signal",
+            ),
+        )
+        self.assertEqual(RECORD_TYPES, MARKET_RECORD_TYPES)
+
+        comp_prev_out: list[str] = []
+        self.assertEqual(
+            run_cli(
+                [
+                    "companies",
+                    "--state",
+                    "OH",
+                    "--query",
+                    "commercial HVAC",
+                    "--exclude-franchises",
+                    "--founded-before",
+                    "2006",
+                    "--signals",
+                    "hiring_signal,news_signal",
+                    "--signal-days",
+                    "90",
+                    "--preview",
+                    "--json",
+                ],
+                env=env_cli,
+                stdout=comp_prev_out.append,
+            ),
+            0,
+        )
+        last_req = self.api["requests"][-1]
+        self.assertEqual(last_req["pathname"], "/api/v1/companies/preview")
+        self.assertEqual(last_req["body"]["q"], "commercial HVAC")
+        self.assertIs(last_req["body"]["exclude_franchises"], True)
+        self.assertEqual(last_req["body"]["founded_before"], "2006")
+        self.assertEqual(last_req["body"]["signals"], ["hiring_signal", "news_signal"])
+        self.assertEqual(last_req["body"]["signal_days"], "90")
+
+        comp_search_out: list[str] = []
+        self.assertEqual(
+            run_cli(
+                ["companies", "--state", "OH", "--query", "Buckeye", "--exclude-franchises", "--founded-before", "2006", "--json"],
+                env=env_cli,
+                stdout=comp_search_out.append,
+            ),
+            0,
+        )
+        self.assertEqual(self.api["requests"][-1]["pathname"], "/api/v1/companies")
+        self.assertEqual(self.api["requests"][-1]["query"]["q"], "Buckeye")
+        self.assertEqual(self.api["requests"][-1]["query"]["exclude_franchises"], "1")
+        self.assertEqual(self.api["requests"][-1]["query"]["founded_before"], "2006")
+
+        hiring_out: list[str] = []
+        self.assertEqual(run_cli(["records", "--type", "hiring_signal", "--state", "OH", "--json"], env=env_cli, stdout=hiring_out.append), 0)
+        self.assertEqual(json.loads("\n".join(hiring_out))["data"][0]["record_type"], "hiring_signal")
+
+        news_out: list[str] = []
+        self.assertEqual(run_cli(["records", "--type", "news_signal", "--state", "OH", "--json"], env=env_cli, stdout=news_out.append), 0)
+        self.assertEqual(json.loads("\n".join(news_out))["data"][0]["record_type"], "news_signal")
+
+        bad_err: list[str] = []
+        self.assertEqual(run_cli(["records", "--type", "bad_family"], env=env_cli, stderr=bad_err.append), 1)
+        self.assertIn("hiring_signal, news_signal", "\n".join(bad_err))
+
+        site_out: list[str] = []
+        self.assertEqual(run_cli(["get-record", SAMPLE_UUID_1, "--include-site", "--json"], env=env_cli, stdout=site_out.append), 0)
+        self.assertEqual(self.api["requests"][-1]["query"]["include_site"], "1")
+        self.assertEqual(json.loads("\n".join(site_out))["data"]["site"]["fema_flood_zone"], "X")
+
+        tool_site = dispatch_tool_call(dp, "get_record", {"id": SAMPLE_UUID_1, "include_site": True})
+        self.assertEqual(tool_site["data"]["site"]["elevation_m"], 245)
+
+        fns = {fn.__name__: fn for fn in as_callables(dp)}
+        self.assertIn("include_site", inspect.signature(fns["get_record"]).parameters)
+        for tool_name in ("preview_companies", "search_companies"):
+            params = inspect.signature(fns[tool_name]).parameters
+            for expected_param in ("signals", "signal_days", "founded_before", "exclude_franchises"):
+                self.assertIn(expected_param, params)
 
 
 if __name__ == "__main__":

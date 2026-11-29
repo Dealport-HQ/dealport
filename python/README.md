@@ -28,12 +28,16 @@ preview = dp.preview_companies(
     naics=["238220"],
     min_employees=15,
     independent=True,
+    exclude_franchises=True,
+    founded_before=2006,
+    signals=["hiring_signal", "news_signal", "exec_hire"],
+    signal_days=90,
 )
 print(f"Matching companies: {preview['matching_count']}")
 
-# 2. Search companies & open a cited Record ($0.01/record, $0.00 repeat within 30 days)
-companies = dp.search_companies(state="OH", naics=["238220"], independent=True, limit=5)["data"]
-record = dp.get_record(companies[0]["id"])["data"]
+# 2. Search companies & open a cited Record with $0.00 physical site screening ($0.01/record, $0.00 repeat within 30 days)
+companies = dp.search_companies(state="OH", naics=["238220"], independent=True, exclude_franchises=True, limit=5)["data"]
+record = dp.get_record(companies[0]["id"], include_site=True)["data"]
 
 # 3. Save 0-100 scores & rationales into a Dealport Project ($0.00)
 dp.annotate_companies(
@@ -92,12 +96,12 @@ dealport login --key dp_live_...
 printf '%s\n' "$DP_API_KEY" | dealport connect --all --api-key-stdin
 dealport doctor --proof
 dealport balance
-dealport preview --state OH --naics 238220 --min-employees 15 --independent
-dealport search --state OH --naics 238220 --limit 5 --json
+dealport companies --state OH --query "commercial HVAC" --exclude-franchises --founded-before 2006 --preview --json
+dealport search --state OH --naics 238220 --signals hiring_signal,news_signal --signal-days 90 --limit 5 --json
 dealport property "412 Atlantic Avenue, Brooklyn, NY" --permits
 dealport llc "Atlantic Holdings LLC" --state NY
-dealport records --type filing --state OH --preview
-dealport record <company_id> --evidence
+dealport records --type hiring_signal --state OH --preview
+dealport record <company_id> --include-site --evidence
 dealport playbooks list
 dealport projects create --name "Ohio HVAC Mandate" --state OH --naics 238220 --independent
 dealport projects run <project_id> --count 20

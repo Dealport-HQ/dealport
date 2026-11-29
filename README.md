@@ -27,13 +27,13 @@ Requires **Node.js 20+** and **zero external dependencies**.
 npx dealport login --key dp_live_...
 
 # 2. Size a market for free ($0.00) and inspect 5 sample companies
-npx dealport preview --state OH --naics 238220 --min-employees 15 --independent
+npx dealport companies --state OH --naics 238220 --min-employees 15 --independent --exclude-franchises --founded-before 2006 --preview
 
 # 3. Pull matching company Records ($0.01/record, $0.00 repeat within 30 days)
-npx dealport search --state OH --naics 238220 --independent --limit 10
+npx dealport search --state OH --naics 238220 --independent --exclude-franchises --signals hiring_signal,news_signal --signal-days 90 --limit 10
 
-# 4. Open a full cited Record + filing evidence
-npx dealport record <company_id> --evidence
+# 4. Open a full cited Record + $0.00 physical facility site screening + filing evidence
+npx dealport record <company_id> --include-site --evidence
 
 # 5. Save a 0-100 score & rationale into a Dealport Project ($0.00)
 npx dealport annotate --company <company_id> --project "Ohio HVAC" --score 92 --verdict priority --rationale "30yr commercial contractor"
@@ -126,12 +126,16 @@ const preview = await dp.previewCompanies({
   naics: ["238220"],
   minEmployees: 15,
   independent: true,
+  excludeFranchises: true,
+  foundedBefore: 2006,
+  signals: ["hiring_signal", "news_signal", "exec_hire"],
+  signalDays: 90,
 });
 console.log(`Matching companies: ${preview.matching_count}`);
 
-// 2. Search companies & open a cited Record ($0.01/record)
-const { data: companies } = await dp.searchCompanies({ state: "OH", naics: ["238220"], limit: 5 });
-const { data: record } = await dp.getRecord(companies[0].id);
+// 2. Search companies & open a cited Record with $0.00 physical site screening ($0.01/record)
+const { data: companies } = await dp.searchCompanies({ state: "OH", naics: ["238220"], excludeFranchises: true, limit: 5 });
+const { data: record } = await dp.getRecord(companies[0].id, { includeSite: true });
 
 // 3. Persist ranked evaluations back into a Dealport Project ($0.00)
 await dp.annotateCompanies({
@@ -229,11 +233,12 @@ tools = as_callables(dp)  # or openai_tools() / anthropic_tools()
 | `dealport logout` | Remove saved local credentials | `$0.00` |
 | `dealport balance` | Inspect available USD balance, spend caps, key scopes, and rates | `$0.00` |
 | `dealport preview [filters]` | Size matching company count and preview 5 sample companies | `$0.00` |
-| `dealport search [filters]` | Search 28M+ US private companies (`--state`, `--naics`, `--min-revenue`, `--independent`, ...) | `$0.01`/row |
+| `dealport search [filters]` | Search 28M+ US private companies (`--state`, `--naics`, `--signals`, `--signal-days`, `--founded-before`, `--exclude-franchises`, ...) | `$0.01`/row |
+| `dealport companies [filters] [--preview]` | Size (`--preview`, `$0.00`) or search (`$0.01`/row) 28M+ US private companies (`--query`, `--signals`, `--founded-before`, `--exclude-franchises`) | `$0.00` / `$0.01` |
 | `dealport buildings --borough <B>` | Search commercial/multifamily buildings (`--min-units`, `--loan-due-by`, `--loan-holder`, `--signal`) | `$0.01`/row |
 | `dealport property <address> [--permits]` | 50-state US parcel and deed owner lookup across 160M+ US parcels | `$0.03`/parcel |
-| `dealport record <id> [--evidence]` | Open a cited company (`UUID`), building (`BBL`), or `rec_*` market Record and optional filing citations | `$0.01` |
-| `dealport records [--type ...] [--preview]` | Search or `--preview` lower-middle-market filings, manifests, contracts, tax returns, permits, and company docs | `$0.00` preview / `$0.01` row |
+| `dealport record <id> [--include-site] [--evidence]` | Open a cited company (`UUID`), building (`BBL`), or `rec_*` market Record with optional `$0.00` physical site screening and filing citations (alias `get-record`) | `$0.01` |
+| `dealport records [--type ...] [--preview]` | Search or `--preview` all 9 market record families (`company_record`, `filing`, `manifest`, `contract`, `tax_document`, `permit`, `company_document`, `hiring_signal`, `news_signal`) | `$0.00` preview / `$0.01` row |
 | `dealport pages <id_or_domain...>` | Read clean company website Markdown (`--paths /,/about`) | `$0.00` cached / `$0.01` live |
 | `dealport match <file.csv>` | Match up to 250 CSV rows by domain and fuzzy name (`--project`, `--watch`) | `$0.00` (`$0.05`/mo watch) |
 | `dealport owner <company_id>` | Resolve verified human principal + direct phone & email (`--person`) | `$0.09` hit / `$0.00` miss |
@@ -291,6 +296,12 @@ Dealport's team runs origination end-to-end: searches, Playbooks, custom domains
 - **[`Dealport-HQ/dealport-revops`](https://github.com/Dealport-HQ/dealport-revops):** Official Dealport RevOps integrations and templates for Clay, Google Sheets, Airtable, Make.com, and Zapier.
 
 ---
+
+## What's New in `v0.1.8`
+
+- **LMM Catalyst Signal & Founder Succession Filters (`preview_companies`, `search_companies`, CLI `preview` / `search` / `companies`):** Filter 28M+ US private companies by `signals` (`hiring_signal`, `news_signal`, `exec_hire`, `active_hiring`, `sba_loan`, `ucc_lien`, `gov_contract`, `tax_warrant`, `irs_990`, `osha_citation`, `eda_expansion`, `bankruptcy`, `hazwaste_manifest`, `web_capability`, `succession_20yr`), `signal_days` lookback windows, `founded_before` (e.g. `2006` for 20+ year founder succession screening), and `exclude_franchises`.
+- **9 Market Record Families (`preview_market_records`, `search_market_records`, CLI `records`):** Full TypeScript, Python, CLI, and JSON-schema support for all 9 `record_type` values, including `hiring_signal` (`rec_hir_*`) and `news_signal` (`rec_nws_*`).
+- **On-Demand Physical Facility Site Screening (`get_record` / CLI `record --include-site`):** Pass `include_site=true` (`GET /api/v1/records/{id}?include_site=1`) for `$0.00` point-scoped physical facility measurements across USGS elevation, FEMA flood zones, EPA environmental records, HUD, Overture building footprints, and OpenInfraMap power/substation proximity (cached 30 days; included automatically on industrial and CRE sectors).
 
 ## OpenAPI Specification
 
