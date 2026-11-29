@@ -22,10 +22,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: "22.x"
+          node-version: "24.x"
 
       - name: Verify release tag matches package.json version
         if: github.event_name == 'release'
@@ -61,7 +61,7 @@ jobs:
             rm -f "${NPM_CONFIG_USERCONFIG:-}" "$HOME/.npmrc"
             unset NPM_CONFIG_USERCONFIG NODE_AUTH_TOKEN
             npm --version
-            npm publish --access public --provenance
+            npm publish --access public --provenance || npm stage publish --access public --provenance
           else
             npm config set //registry.npmjs.org/:_authToken "${NODE_AUTH_TOKEN}"
             npm publish --access public --provenance || npm publish --access public
