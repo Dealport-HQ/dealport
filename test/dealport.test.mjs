@@ -1230,9 +1230,9 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     // Direct SDK calls across every method
     const dp = new Dealport({ apiKey: "dp_live_sdk", baseUrl });
-    assert.equal(VERSION, "0.1.9");
+    assert.equal(VERSION, "0.1.10");
     assert.equal((await dp.health()).ok, true);
-    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.9");
+    assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.10");
     const balData = (await dp.balance()).data;
     assert.equal(balData.available_usd, 4.75);
     assert.equal(balData.action_rates_usd.owner_hit, 0.09);
@@ -1644,7 +1644,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     );
     assert.match(recCliIo.stdoutText(), /Matching market records: 318/);
 
-    // Wave-5/6 v0.1.9 capabilities: LMM catalyst signal filters, 9 record_type families, companies CLI, and include_site
+    // Wave-5/6 v0.1.10 capabilities: LMM catalyst signal filters, 9 record_type families, companies CLI, and include_site
     assert.deepEqual(MARKET_RECORD_TYPES, [
       "company_record",
       "filing",
@@ -1779,7 +1779,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
 
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.name, "dealport");
-    assert.equal(pkg.version, "0.1.9");
+    assert.equal(pkg.version, "0.1.10");
     assert.equal(VERSION, pkg.version);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.dependencies, undefined);

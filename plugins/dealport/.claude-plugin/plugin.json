@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "dealport",
   "displayName": "Dealport",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "The SMB knowledge layer for agents and humans: 28M+ US private companies, commercial buildings, cited public filings, verified human owners, and Avery introductions.",
   "author": {
     "name": "Dealport",

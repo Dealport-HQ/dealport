@@ -16,7 +16,7 @@ from typing import Any, Callable, Literal, Mapping, Sequence
 DEFAULT_BASE_URL = "https://app.dealport.com"
 MCP_SERVER_URL = "https://app.dealport.com/api/mcp"
 LLMS_TXT_URL = "https://app.dealport.com/llms.txt"
-SDK_VERSION = "0.1.9"
+SDK_VERSION = "0.1.10"
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 _UNSET = object()

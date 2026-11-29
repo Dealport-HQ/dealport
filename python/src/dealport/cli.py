@@ -24,7 +24,7 @@ from .client import (
     write_stored_credentials,
 )
 
-VERSION = "0.1.9"
+VERSION = "0.1.10"
 
 HELP_TEXT = f"""Dealport Python CLI v{VERSION} - The SMB knowledge layer for agents and humans
 
