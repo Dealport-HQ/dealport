@@ -53,9 +53,9 @@ Discovery, Records & Matching:
   match <file.csv> [--watch] [--project X] Match CSV against 28M+ companies ($0.00; $0.05/mo watch)
 
 Owners, Research, Playbooks, Projects & Avery:
-  owner <company_id> [--person "Name"]     Resolve verified human owner + phone/email ($0.09 hit / $0.00 miss)
-  llc <name> [--state XX] [--address "..."] Unmask US LLC or property address to human owner ($0.09 hit / $0.00 miss)
-  contact <company_id> [--person] [--role] Resolve direct contact phone/email ($0.09 hit / $0.00 miss)
+  owner <company_id> [--person "Name"]     Resolve verified human owner + phone/email ($0.15 hit / $0.00 miss)
+  llc <name> [--state XX] [--address "..."] Unmask US LLC or property address to human owner ($0.15 hit / $0.00 miss)
+  contact <company_id> [--person] [--role] Resolve direct contact phone/email ($0.15 hit / $0.00 miss)
   connections [check | profile]            Check warm social/career paths ($0.02 hit / $0.00 none) or save handles ($0.00)
   followers <handle> [--platform x]        Scan social followers for leads ($0.15 per 100 sampled)
   research <company_id> [--poll]           Run deep cited company research ($0.50; $0.00 poll/30d repeat)

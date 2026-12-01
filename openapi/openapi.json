@@ -3,7 +3,7 @@
   "info": {
     "title": "Dealport API (V4)",
     "version": "0.1.10",
-    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, 50-state US parcel records, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a warm network path check is $0.02 ($0.00 when none is found); a 50-state US parcel lookup is $0.03; a Playbook check or monthly Project watch is $0.05; a verified human company or LLC owner hit is $0.09 ($0.00 on miss); a social follower lead scan is $0.15 per 100 sampled followers; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email sent; an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
+    "description": "Dealport is the SMB knowledge layer for agents and humans: 28M+ US private companies, the buildings they own, 50-state US parcel records, and the human principals behind them, with primary public-filing citations.\n\nTwo ways to buy:\n- API (Pro) - Pay as you go: No subscription; new accounts start with a $5.00 free balance. Searching, market sizing, list matching, and 30-day repeat reads are $0.00; opening a record is $0.01; a warm network path check is $0.02 ($0.00 when none is found); a 50-state US parcel lookup is $0.03; a Playbook check or monthly Project watch is $0.05; a verified human company or LLC owner hit is $0.15 ($0.00 on miss or 30-day repeat); a social follower lead scan is $0.15 per 100 sampled followers; deep company research is $0.50; outreach by Avery (Dealport's AI outreach specialist) is $0.02 per email sent; an accepted double-opt-in Warm Yes introduction is $25.00.\n- Enterprise - Dealport runs it for you: Dealport's team runs origination end-to-end (searches, playbooks, custom domains, campaigns, pipeline, CRM sync). Talk to Dealport at https://dealport.com."
   },
   "servers": [
     {
@@ -1852,9 +1852,9 @@
           "Records & Owners"
         ],
         "operationId": "findOwner",
-        "summary": "Resolve verified human company or LLC owner, direct contacts, and profile ($0.09/hit; $0.00 miss or 30d repeat)",
-        "description": "Resolves the human principal behind a private company (`company_id`), US LLC (`llc_name`), or US property address (`property_address`), filtering out corporate registered agents, law firms, and accounting firms, and verifies direct mobile and direct phones, work or personal emails, and professional profile details. Charges $0.09 strictly when a verified non-suppressed phone or email is returned; $0.00 on miss or 30-day workspace repeat.",
-        "x-price-usd": 0.09,
+        "summary": "Resolve verified human company or LLC owner, direct contacts, and profile ($0.15/hit; $0.00 miss or 30d repeat)",
+        "description": "Resolves the human principal behind a private company (`company_id`), US LLC (`llc_name`), or US property address (`property_address`), filtering out corporate registered agents, law firms, and accounting firms, and verifies direct mobile and direct phones, work or personal emails, and professional profile details. Charges $0.15 strictly when a verified non-suppressed phone or email is returned; $0.00 on miss or 30-day workspace repeat.",
+        "x-price-usd": 0.15,
         "x-dealport-scope": "owners",
         "requestBody": {
           "required": true,
@@ -1904,9 +1904,9 @@
           "Records & Owners"
         ],
         "operationId": "resolveLlcOwner",
-        "summary": "Unmask a US LLC, holding entity, or property address to its human principal and direct contact ($0.09/hit; $0.00 miss)",
-        "description": "Pierces Registered Agents, parent LLCs, and tax mailing addresses across public state business registers, deeds, permits, and company records to unmask the human Managing Member or Principal and verify their direct phone and email. Charges $0.09 strictly when a verified phone or email is returned; $0.00 on miss, identity-only hit, or 30-day workspace repeat.",
-        "x-price-usd": 0.09,
+        "summary": "Unmask a US LLC, holding entity, or property address to its human principal and direct contact ($0.15/hit; $0.00 miss)",
+        "description": "Pierces Registered Agents, parent LLCs, and tax mailing addresses across public state business registers, deeds, permits, and company records to unmask the human Managing Member or Principal and verify their direct phone and email. Charges $0.15 strictly when a verified phone or email is returned; $0.00 on miss, identity-only hit, or 30-day workspace repeat.",
+        "x-price-usd": 0.15,
         "x-dealport-scope": "owners",
         "requestBody": {
           "required": true,
@@ -2096,9 +2096,9 @@
           "Records & Owners"
         ],
         "operationId": "findContact",
-        "summary": "Find verified company owner phones, emails, and profile ($0.09/hit; $0.00 miss or 30d repeat)",
-        "description": "Finds verified direct phones, work and personal emails, and professional profile details for a company owner or named principal. Charges $0.09 per verified contact hit; $0.00 when not found or on 30-day workspace repeat.",
-        "x-price-usd": 0.09,
+        "summary": "Find verified company owner phones, emails, and profile ($0.15/hit; $0.00 miss or 30d repeat)",
+        "description": "Finds verified direct phones, work and personal emails, and professional profile details for a company owner or named principal. Charges $0.15 per verified contact hit; $0.00 when not found or on 30-day workspace repeat.",
+        "x-price-usd": 0.15,
         "x-dealport-scope": "owners",
         "requestBody": {
           "required": true,
@@ -5695,7 +5695,7 @@
                   },
                   "contact": {
                     "type": "number",
-                    "example": 0.09
+                    "example": 0.15
                   },
                   "research": {
                     "type": "number",
@@ -5741,7 +5741,7 @@
                   },
                   "owner_hit": {
                     "type": "number",
-                    "example": 0.09
+                    "example": 0.15
                   },
                   "owner_miss": {
                     "type": "number",

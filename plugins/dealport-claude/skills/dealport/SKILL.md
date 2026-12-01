@@ -29,7 +29,7 @@ New accounts start with a **$5.00 free balance** on pay-as-you-go billing (no su
 | `fetch_company_pages` | Read clean company website Markdown | `$0.00` cached / `$0.01` live |
 | `watch_companies` / `run_project` / `research_building_owners` | Monitor companies monthly in a Project, run Playbook checks (`project_run_status` polls at `$0.00`), or resolve NYC building owners | `$0.05` |
 | `lookup_property` | 50-state US parcel, deed owner, APN, zoning, and valuation lookup (`$0.00` on miss or 30-day repeat) | `$0.03` / parcel |
-| `find_owner` / `find_contact` / `resolve_llc_owner` | Resolve a company, US LLC, or property owner's verified human principal and direct phone & email (`$0.00` on miss) | `$0.09` / verified hit |
+| `find_owner` / `find_contact` / `resolve_llc_owner` | Resolve a company, US LLC, or property owner's verified human principal and direct phone & email (`$0.00` on miss or 30-day repeat) | `$0.15` / verified hit |
 | `find_connection` | Check direct follows, mutual connections, and shared career or school paths (`$0.00` when none found) | `$0.02` / warm path |
 | `scan_followers` | Scan 10 to 500 followers on X, Instagram, or TikTok for qualified buyer-fit leads (`$0.00` when 0 sampled) | `$0.15` / 100 sampled |
 | `research_company` / `get_research` | Start deep cited company investigation (`get_research` polls at `$0.00`) | `$0.50` |
@@ -42,7 +42,7 @@ New accounts start with a **$5.00 free balance** on pay-as-you-go billing (no su
 1. **Size free first:** Always begin a company search mandate with `preview_companies` (`$0.00`) and share the matching count, 5 sample companies, and `board_url` with the human.
 2. **Pull cited Records:** After budget agreement, call `search_companies`, `search_buildings`, `get_record`, or `fetch_company_pages`. Always state whether revenue, headcount, and ownership facts are `filed`, `observed`, or `estimate`, and include `record_url` / `board_url` links.
 3. **Save ranked Projects:** When evaluating candidates against a rubric or Playbook, persist `0..100` scores and verdicts into a Dealport Project via `annotate_companies` (`$0.00`).
-4. **Check exclusions before owner lookup:** Check `list_blocklist` (`$0.00`) before resolving contacts with `find_owner` or `find_contact` (`$0.09` on verified hit, `$0.00` on miss).
+4. **Check exclusions before owner lookup:** Check `list_blocklist` (`$0.00`) before resolving contacts with `find_owner` or `find_contact` (`$0.15` on verified hit, `$0.00` on miss).
 
 ## Money: Human Budget Agreement Before Paid Calls
 

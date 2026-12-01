@@ -310,7 +310,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "read_only_hint": False,
         "destructive_hint": False,
         "open_world_hint": True,
-        "description": "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal (piercing Registered Agents, CPA/law firms, and parent holding entities) with verified direct phones, emails, and cited public sources ($0.09 strictly on verified contact hit; $0.00 on miss, identity-only hit, or 30-day repeat).",
+        "description": "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal (piercing Registered Agents, CPA/law firms, and parent holding entities) with verified direct phones, emails, and cited public sources ($0.15 strictly on verified contact hit; $0.00 on miss, identity-only hit, or 30-day repeat).",
         "parameters": {
             "type": "object",
             "properties": {
@@ -390,7 +390,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "read_only_hint": False,
         "destructive_hint": False,
         "open_world_hint": True,
-        "description": "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile ($0.09 on verified hit; $0.00 on miss).",
+        "description": "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile ($0.15 on verified hit; $0.00 on miss or 30-day repeat).",
         "parameters": {
             "type": "object",
             "required": ["company_id"],
@@ -408,7 +408,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "read_only_hint": False,
         "destructive_hint": False,
         "open_world_hint": True,
-        "description": "Resolve a company stakeholder's verified direct phone, email, and professional profile ($0.09 on verified hit; $0.00 on miss).",
+        "description": "Resolve a company stakeholder's verified direct phone, email, and professional profile ($0.15 on verified hit; $0.00 on miss or 30-day repeat).",
         "parameters": {
             "type": "object",
             "required": ["company_id"],

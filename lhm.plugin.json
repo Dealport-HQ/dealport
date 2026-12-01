@@ -25,7 +25,7 @@
   "resources": [
     {
       "name": "dealport-rate-card",
-      "description": "Plain-USD pay-as-you-go action rates ($0.00 preview, CSV matching, annotations, Playbooks, Projects, and webhooks; $0.01 Record or live website pages; $0.05 Playbook check, monthly Project watch, or NYC building owner; $0.09 verified owner hit / $0.00 miss; $0.50 deep company research; $0.02 per email Avery sends, up to 150 owners/mo self-serve; $25.00 Warm Yes intro) and workspace guardrails.",
+      "description": "Plain-USD pay-as-you-go action rates ($0.00 preview, CSV matching, annotations, Playbooks, Projects, and webhooks; $0.01 Record or live website pages; $0.02 warm network path hit; $0.03 50-state parcel lookup; $0.05 Playbook check, monthly Project watch, or NYC building owner; $0.15 verified owner hit / $0.00 miss or 30-day repeat; $0.15/100 social follower scan; $0.50 deep company research; $0.02 per email Avery sends, up to 150 owners/mo self-serve; $25.00 Warm Yes intro) and workspace guardrails.",
       "uri": "dealport://rate-card"
     }
   ],
@@ -140,7 +140,7 @@
     },
     {
       "name": "find_owner",
-      "description": "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile. $0.09 on verified hit; $0.00 on miss or 30-day repeat.",
+      "description": "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile. $0.15 on verified hit; $0.00 on miss or 30-day repeat.",
       "inputSchema": {
         "type": "object",
         "required": ["company_id"],
@@ -152,7 +152,7 @@
     },
     {
       "name": "find_contact",
-      "description": "Resolve a company stakeholder's verified direct phone, email, and professional profile. $0.09 on verified hit; $0.00 on miss or 30-day repeat.",
+      "description": "Resolve a company stakeholder's verified direct phone, email, and professional profile. $0.15 on verified hit; $0.00 on miss or 30-day repeat.",
       "inputSchema": {
         "type": "object",
         "required": ["company_id"],
@@ -282,7 +282,7 @@
     },
     {
       "name": "resolve_llc_owner",
-      "description": "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal with verified direct phones, emails, and cited sources ($0.09 on verified contact hit; $0.00 on miss or 30-day repeat).",
+      "description": "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal with verified direct phones, emails, and cited sources ($0.15 on verified contact hit; $0.00 on miss or 30-day repeat).",
       "inputSchema": {
         "type": "object",
         "properties": {
