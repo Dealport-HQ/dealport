@@ -101,7 +101,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
           error: "insufficient_balance",
           code: "insufficient_balance",
           balance_usd: 0,
-          needed_usd: 0.09,
+          needed_usd: 0.15,
           remaining_balance_usd: 0,
           billing_url: "https://app.dealport.com/settings/billing",
           message: "Top up your balance at https://app.dealport.com/settings/billing.",
@@ -122,7 +122,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
             auto_accept_warm_yes: false,
             rates_usd: {
               record: 0.01,
-              contact: 0.09,
+              contact: 0.15,
               research: 0.5,
               watch_monthly: 0.05,
               playbook_check: 0.05,
@@ -132,7 +132,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
             action_rates_usd: {
               preview_companies: 0,
               record: 0.01,
-              owner_hit: 0.09,
+              owner_hit: 0.15,
               owner_miss: 0,
               research: 0.5,
               watch_monthly: 0.05,
@@ -284,7 +284,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
           person: { name: "Elena Rostova", role: "Managing Member" },
           phone: "+12125550144",
           email: "elena@atlanticholdings.example",
-          cost_usd: 0.09,
+          cost_usd: 0.15,
           remaining_balance_usd: 4.63,
         });
       }
@@ -527,7 +527,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
           phone: "+16145550199",
           email: "mkowalski@buckeyeclimate.example",
           sources: [{ url: "https://businesssearch.ohiosos.gov", title: "Ohio Secretary of State" }],
-          cost_usd: 0.09,
+          cost_usd: 0.15,
           remaining_balance_usd: 4.65,
           record_url: `https://app.dealport.com/companies/${SAMPLE_UUID_1}`,
         });
@@ -1235,7 +1235,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal(requests.at(-1).userAgent, "dealport-js/0.1.10");
     const balData = (await dp.balance()).data;
     assert.equal(balData.available_usd, 4.75);
-    assert.equal(balData.action_rates_usd.owner_hit, 0.09);
+    assert.equal(balData.action_rates_usd.owner_hit, 0.15);
     assert.equal(balData.action_rates_usd.avery_email, 0.02);
     assert.equal(balData.action_rates_usd.avery_warm_yes, 25.0);
     assert.equal((await dp.saveList({ companyIds: [SAMPLE_UUID_1], projectName: "SDK Project" })).ok, true);
@@ -1246,7 +1246,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal((await dp.blocklist.remove({ domain: "competitor.example" })).data.ok, true);
     assert.equal((await dp.flags.resolve({ flagId: "fl_1", status: "promoted" })).data.status, "promoted");
     assert.equal((await dp.avery.setAutoAccept(false)).data.action, "set_auto_accept");
-    assert.equal((await dp.findOwner(SAMPLE_UUID_1)).cost_usd, 0.09);
+    assert.equal((await dp.findOwner(SAMPLE_UUID_1)).cost_usd, 0.15);
     assert.equal((await dp.findOwner(SAMPLE_UUID_2)).cost_usd, 0);
   });
 
@@ -1582,7 +1582,7 @@ describe("Dealport CLI & SDK end-to-end suite", () => {
     assert.equal(defs.preview_companies.paid, false);
     assert.equal(defs.find_owner.paid, true);
     const ownerHit = await defs.find_owner.execute({ company_id: SAMPLE_UUID_1, person: "Martin Kowalski" });
-    assert.equal(ownerHit.cost_usd, 0.09);
+    assert.equal(ownerHit.cost_usd, 0.15);
 
     // Vercel AI SDK jsonSchema() + tool() wrapper compatibility
     let schemaWrapCount = 0;

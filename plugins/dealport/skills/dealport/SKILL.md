@@ -35,8 +35,8 @@ Whenever you evaluate or rank candidate companies against a Playbook or buy-box 
 
 For weekly monitoring (`$0.05`/company/month via `watch_companies`, `$0.00` diffs via `what_changed`) and signed `X-Dealport-Signature` HTTPS Project webhooks (`$0.00`), use `list_watch_webhooks`, `create_watch_webhook`, `toggle_watch_webhook`, `test_watch_webhook`, and `delete_watch_webhook`. Ask explicit human confirmation before `delete_watch_webhook`.
 
-### Step 4: Check `blocklist` & Resolve Human Principals (`find_owner`, `$0.09` hit / `$0.00` miss)
-Before unlocking contacts or outreach, check workspace exclusions (`list_blocklist`, `add_blocklist`, `remove_blocklist`; ask explicit human confirmation before `remove_blocklist`) and resolve the verified human founder/owner via `find_owner` or `find_contact` (`$0.09` on verified hit, `$0.00` on miss; `$0.05`/owner for NYC buildings via `research_building_owners`; `$0.50` deep cited investigation via `research_company` + `$0.00` `get_research`).
+### Step 4: Check `blocklist` & Resolve Human Principals (`find_owner`, `$0.15` hit / `$0.00` miss)
+Before unlocking contacts or outreach, check workspace exclusions (`list_blocklist`, `add_blocklist`, `remove_blocklist`; ask explicit human confirmation before `remove_blocklist`) and resolve the verified human founder/owner via `find_owner` or `find_contact` (`$0.15` on verified hit, `$0.00` on miss; `$0.05`/owner for NYC buildings via `research_building_owners`; `$0.50` deep cited investigation via `research_company` + `$0.00` `get_research`).
 
 ### Step 5: Ask Explicit Human Permission Before `avery`
 **Avery** is Dealport's AI outreach specialist for double-opt-in owner introductions. She writes privately to business owners, always discloses she is an AI, and brings back owners who opt in to talk. Always refer to Avery as **Dealport's AI outreach specialist** (never imply a human is writing or describe her as a customer-owned bot).
@@ -54,7 +54,7 @@ New accounts start with a **$5.00 free USD balance** and no subscription.
 | Search row or full cited `Record` (company or building) | `search_companies`, `search_buildings`, `get_record` | `$0.01` |
 | Website Markdown reader | `fetch_company_pages` | `$0.00` cached / `$0.01` live |
 | Monthly company monitoring in a `Project`, Playbook check, or NYC building owner lookup | `watch_companies`, `run_project`, `research_building_owners` | `$0.05` |
-| Verified human company owner / contact phone & email hit (`$0.00` on miss or 30-day repeat) | `find_owner`, `find_contact`, `resolve_llc_owner` (plus `$0.03` 50-state `lookup_property`, `$0.02` `find_connection`, and `$0.15`/100 `scan_followers`) | `$0.09` |
+| Verified human company owner / contact phone & email hit (`$0.00` on miss or 30-day repeat) | `find_owner`, `find_contact`, `resolve_llc_owner` (plus `$0.03` 50-state `lookup_property`, `$0.02` `find_connection`, and `$0.15`/100 `scan_followers`) | `$0.15` |
 | Deep cited company investigation (`$0.00` polling) | `research_company`, `get_research` | `$0.50` |
 | Outreach by Avery (up to 150 owners/month self-serve) | `avery_reach_out` | `$0.02` / email |
 | Accepted double-opt-in Warm Yes owner introduction | `avery_accept_intro` | `$25.00` |

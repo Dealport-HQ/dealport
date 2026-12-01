@@ -111,7 +111,7 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                         "error": "insufficient_balance",
                         "code": "insufficient_balance",
                         "balance_usd": 0,
-                        "needed_usd": 0.09,
+                        "needed_usd": 0.15,
                         "message": "Top up your balance at https://app.dealport.com/settings/billing.",
                     },
                 )
@@ -129,7 +129,7 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                             "action_rates_usd": {
                                 "preview_companies": 0.0,
                                 "record": 0.01,
-                                "owner_hit": 0.09,
+                                "owner_hit": 0.15,
                                 "owner_miss": 0.0,
                                 "playbook_check": 0.05,
                                 "watch_monthly": 0.05,
@@ -337,7 +337,7 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                         "person": {"name": "Elena Rostova", "role": "Managing Member"},
                         "phone": "+12125550144",
                         "email": "elena@atlanticholdings.example",
-                        "cost_usd": 0.09,
+                        "cost_usd": 0.15,
                         "remaining_balance_usd": 4.63,
                     },
                 )
@@ -408,7 +408,7 @@ def running_mock_dealport_api() -> Iterator[dict[str, Any]]:
                         },
                         "phone": "+16145550199",
                         "email": "mkowalski@buckeyeclimate.example",
-                        "cost_usd": 0.09,
+                        "cost_usd": 0.15,
                     },
                 )
                 return
@@ -695,7 +695,7 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
         self.assertEqual(self.api["requests"][-1]["user_agent"], "dealport-python/0.1.10")
         bal = dp.balance()["data"]
         self.assertEqual(bal["available_usd"], 4.75)
-        self.assertEqual(bal["action_rates_usd"]["owner_hit"], 0.09)
+        self.assertEqual(bal["action_rates_usd"]["owner_hit"], 0.15)
         self.assertEqual(bal["action_rates_usd"]["avery_email"], 0.02)
         self.assertEqual(bal["action_rates_usd"]["avery_warm_yes"], 25.0)
 
@@ -728,10 +728,10 @@ class TestDealportPythonSdkAndCli(unittest.TestCase):
 
         owner = dp.find_owner(SAMPLE_UUID_1)
         self.assertEqual(owner["phone"], "+16145550199")
-        self.assertEqual(owner["cost_usd"], 0.09)
+        self.assertEqual(owner["cost_usd"], 0.15)
         contact = dp.find_contact(SAMPLE_UUID_1, person="Jane Kowalski", role="CFO")
         self.assertEqual(contact["person"]["role"], "CFO")
-        self.assertEqual(contact["cost_usd"], 0.09)
+        self.assertEqual(contact["cost_usd"], 0.15)
 
         research = dp.research_company(SAMPLE_UUID_1, poll=True, poll_interval_sec=0.02)
         self.assertEqual(research["data"]["status"], "done")

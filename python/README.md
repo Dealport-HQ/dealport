@@ -52,7 +52,7 @@ dp.annotate_companies(
     ],
 )
 
-# 4. Resolve verified human owner phone & email ($0.09 hit / $0.00 miss)
+# 4. Resolve verified human owner phone & email ($0.15 hit / $0.00 miss)
 try:
     owner = dp.find_owner(record["id"])
     print(owner.get("person"), owner.get("phone"), owner.get("email"))
@@ -60,7 +60,7 @@ except DealportError as err:
     if err.is_insufficient_balance:
         print("Top up balance at https://app.dealport.com:", err)
 
-# 5. 50-state US parcel lookup ($0.03/parcel) & LLC unmasking ($0.09 verified hit / $0.00 miss)
+# 5. 50-state US parcel lookup ($0.03/parcel) & LLC unmasking ($0.15 verified hit / $0.00 miss)
 parcel = dp.lookup_property("412 Atlantic Avenue, Brooklyn, NY", include_permits=True)
 unmasked = dp.resolve_llc_owner("Atlantic Holdings LLC", state="NY")
 ```

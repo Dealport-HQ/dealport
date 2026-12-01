@@ -18,7 +18,7 @@ The plugin runs no local code, installs nothing, and contains no hooks or script
 ## What it sends and where
 
 - Tool calls go over HTTPS to `https://app.dealport.com/api/mcp?oauth=1` after OAuth sign-in.
-- New accounts start with a `$5.00` free USD balance and pay as you go in plain USD (`$0.00` market previews, CSV matching, annotations, Playbooks, Projects, and 30-day repeat reads; `$0.01` per Record; `$0.05` Playbook check, monthly Project watch, or NYC building owner lookup; `$0.09` verified company owner hit and `$0.00` on miss; `$0.50` deep company research; `$0.02` per email Avery sends, up to 150 owners/month self-serve; `$25.00` accepted double-opt-in Warm Yes introduction).
+- New accounts start with a `$5.00` free USD balance and pay as you go in plain USD (`$0.00` market previews, CSV matching, annotations, Playbooks, Projects, and 30-day repeat reads; `$0.01` per Record; `$0.02` warm network path check, `$0.00` on miss; `$0.03` 50-state parcel lookup; `$0.05` Playbook check, monthly Project watch, or NYC building owner lookup; `$0.15` verified company owner hit and `$0.00` on miss or 30-day repeat; `$0.15` per 100 social followers scanned; `$0.50` deep company research; `$0.02` per email Avery sends, up to 150 owners/month self-serve; `$25.00` accepted double-opt-in Warm Yes introduction).
 - The skill instructs Claude to agree on a USD budget with you before paid calls and to require explicit confirmation before outreach or deletion calls.
 
 Privacy policy: https://dealport.com/privacy. Terms: https://dealport.com/terms.

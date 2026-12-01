@@ -323,7 +323,7 @@ export const TOOL_SPECS = deepFreeze([
     destructiveHint: false,
     openWorldHint: true,
     description:
-      "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal (piercing Registered Agents, CPA/law firms, and parent holding entities) with verified direct phones, emails, and cited public sources ($0.09 strictly on verified contact hit; $0.00 on miss, identity-only hit, or 30-day repeat).",
+      "Unmask any US LLC, holding entity, or US property address to the human Managing Member or Principal (piercing Registered Agents, CPA/law firms, and parent holding entities) with verified direct phones, emails, and cited public sources ($0.15 strictly on verified contact hit; $0.00 on miss, identity-only hit, or 30-day repeat).",
     parameters: {
       type: "object",
       properties: {
@@ -396,7 +396,7 @@ export const TOOL_SPECS = deepFreeze([
     destructiveHint: false,
     openWorldHint: true,
     description:
-      "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile ($0.09 on verified hit; $0.00 on miss).",
+      "Resolve the human principal behind a company and return verified direct phones, emails, and professional profile ($0.15 on verified hit; $0.00 on miss or 30-day repeat).",
     parameters: {
       type: "object",
       required: ["company_id"],
@@ -415,7 +415,7 @@ export const TOOL_SPECS = deepFreeze([
     destructiveHint: false,
     openWorldHint: true,
     description:
-      "Resolve a company stakeholder's verified direct phone, email, and professional profile ($0.09 on verified hit; $0.00 on miss).",
+      "Resolve a company stakeholder's verified direct phone, email, and professional profile ($0.15 on verified hit; $0.00 on miss or 30-day repeat).",
     parameters: {
       type: "object",
       required: ["company_id"],

@@ -1,5 +1,5 @@
 // Example 2: Match a CSV of target companies ($0.00), check workspace blocklist exclusions ($0.00),
-// and resolve verified human principals ($0.09 per verified phone/email hit; $0.00 on miss).
+// and resolve verified human principals ($0.15 per verified phone/email hit; $0.00 on miss or 30-day repeat).
 //
 // Run: DP_API_KEY=dp_live_... node examples/02-match-csv-and-find-owners.mjs
 // In your own project: import { Dealport, DealportError } from "dealport";
@@ -32,7 +32,7 @@ const blockedDomains = new Set(
     .filter(Boolean),
 );
 
-// 3. Resolve verified human principals for non-blocked matches ($0.09 hit / $0.00 miss)
+// 3. Resolve verified human principals for non-blocked matches ($0.15 hit / $0.00 miss)
 for (const row of matchRes.data.results) {
   if (!row.matched || !row.company_id) continue;
   if (row.domain && blockedDomains.has(row.domain.toLowerCase())) {

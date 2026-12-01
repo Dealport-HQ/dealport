@@ -74,7 +74,7 @@ npx dealport annotate \
 
 To monitor companies weekly in a Project (`$0.05`/company/month, `$0.00` weekly `what_changed` diffs) or configure signed `X-Dealport-Signature` HTTPS Project webhooks (`$0.00`), use `watch_companies`, `what_changed`, and the separated webhook tools (`list_watch_webhooks`, `create_watch_webhook`, `toggle_watch_webhook`, `test_watch_webhook`, `delete_watch_webhook`), or CLI `npx dealport webhooks [list | create | test | delete]`. Ask explicit human confirmation before `delete_watch_webhook`.
 
-### Step 4: Check `blocklist` & Resolve Human Principals (`owner`, `$0.09` hit / `$0.00` miss)
+### Step 4: Check `blocklist` & Resolve Human Principals (`owner`, `$0.15` hit / `$0.00` miss)
 Before unlocking contacts or outreach, check workspace exclusions (NDAs, portfolio companies, CRM accounts, passed deals) and resolve the verified human founder/owner (corporate registered agents and generic `info@`/`sales@` role inboxes are filtered out):
 ```bash
 npx dealport blocklist list --json
@@ -106,7 +106,7 @@ New accounts start with a **$5.00 free USD balance** and no subscription. HTTP `
 | Search row or full cited `Record` (company or building) | `search_companies`, `search_buildings`, `get_record` | `$0.01` |
 | Website Markdown reader (`pages`) | `fetch_company_pages` | `$0.00` cached / `$0.01` live |
 | Monthly company monitoring in a `Project`, Playbook check, or NYC building owner lookup | `watch_companies`, `run_project`, `research_building_owners` | `$0.05` |
-| Verified human company owner / contact phone & email hit (`$0.00` on miss or 30-day repeat) | `find_owner`, `find_contact` | `$0.09` |
+| Verified human company owner / contact phone & email hit (`$0.00` on miss or 30-day repeat) | `find_owner`, `find_contact`, `resolve_llc_owner` (plus `$0.03` 50-state `lookup_property`, `$0.02` `find_connection`, and `$0.15`/100 `scan_followers`) | `$0.15` |
 | Deep cited company investigation (`$0.00` polling) | `research_company`, `get_research` | `$0.50` |
 | Outreach by Avery (up to 150 owners/month self-serve) | `avery_reach_out` / `avery reach-out --yes` | `$0.02` / email |
 | Accepted double-opt-in Warm Yes owner introduction | `avery_accept_intro` / `avery accept-intro --yes` | `$25.00` |

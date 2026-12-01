@@ -14,6 +14,6 @@ copilot plugin install dealport@dealport
 
 ## Pricing
 
-New accounts start with a **$5.00 free USD balance** on pay-as-you-go billing (`$0.00` `preview_companies`, CSV matching, annotations, Playbooks, Projects, and 30-day repeat reads; `$0.01` per Record; `$0.05` Playbook check, monthly Project watch, or NYC building owner lookup; `$0.09` verified company owner hit and `$0.00` on miss; `$0.50` deep company research; `$0.02` per email Avery sends, up to 150 owners/month self-serve; `$25.00` accepted Warm Yes introduction).
+New accounts start with a **$5.00 free USD balance** on pay-as-you-go billing (`$0.00` `preview_companies`, CSV matching, annotations, Playbooks, Projects, and 30-day repeat reads; `$0.01` per Record; `$0.02` warm network path check, `$0.00` on miss; `$0.03` 50-state parcel lookup; `$0.05` Playbook check, monthly Project watch, or NYC building owner lookup; `$0.15` verified company owner hit and `$0.00` on miss or 30-day repeat; `$0.15` per 100 social followers scanned; `$0.50` deep company research; `$0.02` per email Avery sends, up to 150 owners/month self-serve; `$25.00` accepted Warm Yes introduction).
 
 Source: [github.com/Dealport-HQ/dealport](https://github.com/Dealport-HQ/dealport) · Docs: [dealport.com/docs](https://dealport.com/docs)
